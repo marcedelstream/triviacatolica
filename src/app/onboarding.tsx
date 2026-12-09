@@ -94,6 +94,16 @@ export default function OnboardingScreen() {
       skipAll ? profile.country ?? null : selectedCountry,
       selectedLang
     );
+    if (profile.isAnonymous) {
+      router.replace({
+        pathname: '/auth-modal',
+        params: {
+          reason: 'onboarding',
+          ...(nextLevelId ? { nextLevelId } : {}),
+        },
+      });
+      return;
+    }
     if (nextLevelId) {
       router.replace({
         pathname: '/play/[levelId]',
@@ -206,6 +216,28 @@ export default function OnboardingScreen() {
                     {translate(selectedLang, 'onboardingContinue')}
                   </Text>
                 </Pressable>
+
+                {profile.isAnonymous ? (
+                  <Pressable
+                    onPress={() => {
+                      playGameCue('tap', soundEnabled);
+                      router.replace({
+                        pathname: '/auth-modal',
+                        params: {
+                          initialMode: 'login',
+                          ...(nextLevelId ? { nextLevelId } : {}),
+                        },
+                      });
+                    }}
+                    style={styles.skipBtn}
+                    accessibilityRole="button"
+                  >
+                    <Text style={styles.skipText}>
+                      ¿Ya tenés cuenta?{' '}
+                      <Text style={styles.skipTextAccent}>Iniciá sesión</Text>
+                    </Text>
+                  </Pressable>
+                ) : null}
               </>
             ) : step === 1 ? (
               <>
@@ -344,7 +376,9 @@ export default function OnboardingScreen() {
                   accessibilityRole="button"
                 >
                   <Text style={styles.primaryBtnText}>
-                    {translate(selectedLang, 'onboardingStart')}
+                    {profile.isAnonymous
+                      ? translate(selectedLang, 'onboardingContinue')
+                      : translate(selectedLang, 'onboardingStart')}
                   </Text>
                 </Pressable>
               </>
@@ -566,6 +600,10 @@ const styles = StyleSheet.create({
   skipText: {
     ...LIENZO.type.smallSemiBold,
     color: LIENZO.color.ink2,
+  },
+  skipTextAccent: {
+    ...LIENZO.type.smallBold,
+    color: LIENZO.color.primary,
   },
   pressed: {
     opacity: 0.9,

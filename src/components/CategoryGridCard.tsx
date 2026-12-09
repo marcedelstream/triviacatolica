@@ -25,6 +25,7 @@ export function CategoryGridCard({
   onPress,
 }: CategoryGridCardProps) {
   const theme = getCategoryTheme(topic.slug);
+  const isFeatured = Boolean(topic.isFeatured || topic.slug === 'novenario-caacupe');
   const safeTotal = Math.max(totalCount, 1);
   const pct = Math.min(100, Math.round((completedCount / safeTotal) * 100));
   const isCompleted = isCompletedProp ?? (totalCount > 0 && completedCount >= totalCount);
@@ -79,12 +80,19 @@ export function CategoryGridCard({
       style={({ pressed }) => [
         styles.tile,
         cardWidth ? [styles.tileCompact, { width: cardWidth }] : null,
+        isFeatured && !isCompleted && styles.tileFeatured,
         isCompleted && styles.tileCompleted,
         pressed && styles.pressed,
       ]}
     >
       <View style={styles.tileTop}>
-        <View style={[styles.iconBox, cardWidth ? styles.iconBoxCompact : null, { backgroundColor: theme.soft }]}>
+        <View
+          style={[
+            styles.iconBox,
+            cardWidth ? styles.iconBoxCompact : null,
+            { backgroundColor: isFeatured ? LIENZO.color.bg : theme.soft },
+          ]}
+        >
           <CategoryIcon name={topic.icon} color={theme.color} size={cardWidth ? 22 : 26} />
         </View>
 
@@ -92,6 +100,10 @@ export function CategoryGridCard({
           <View style={styles.donePill}>
             <CheckCircleIcon size={13} color={LIENZO.color.success} weight="duotone" />
             <Text style={styles.donePillText}>Lista</Text>
+          </View>
+        ) : isFeatured ? (
+          <View style={[styles.newPill, { backgroundColor: theme.color }]}>
+            <Text style={[styles.newPillText, { color: LIENZO.color.onPrimary }]}>Especial</Text>
           </View>
         ) : isNew ? (
           <View style={[styles.newPill, { backgroundColor: theme.soft }]}>
@@ -144,6 +156,10 @@ const styles = StyleSheet.create({
   },
   tileCompleted: {
     borderColor: LIENZO.color.successSoft,
+  },
+  tileFeatured: {
+    backgroundColor: '#F0F9FF',
+    borderColor: '#7DD3FC',
   },
   iconBoxCompact: {
     width: 38,

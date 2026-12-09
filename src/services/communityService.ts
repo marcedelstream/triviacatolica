@@ -1,5 +1,11 @@
 import { isSupabaseConfigured, supabase } from '@/lib/supabase';
-import type { Community, CommunityPost, CommunityReactionEmoji } from '@/types/trivia';
+import { fetchVersusMatchesByIds } from '@/services/versusService';
+import type {
+  Community,
+  CommunityPost,
+  CommunityReactionEmoji,
+  VersusMatch,
+} from '@/types/trivia';
 
 export const COMMUNITY_EMOJIS: CommunityReactionEmoji[] = ['❤️', '🙏', '🔥', '👏', '👍'];
 
@@ -298,18 +304,29 @@ export async function fetchCommunityPostsRemote(
       }
     }
 
+    const versusIds = posts
+      .map((p) => (typeof p.versus_match_id === 'string' ? p.versus_match_id : null))
+      .filter((id): id is string => Boolean(id));
+    const versusMap =
+      versusIds.length > 0 ? await fetchVersusMatchesByIds(versusIds) : {};
+
     return posts.map((p) => {
       const bucket = reactionsMap.get(p.id);
+      const vId = typeof p.versus_match_id === 'string' ? p.versus_match_id : null;
+      const postType: CommunityPost['postType'] =
+        p.post_type === 'versus' ? 'versus' : p.post_type === 'quiz' ? 'quiz' : 'message';
       return {
         id: p.id,
         communityId: p.community_id,
         authorId: p.author_id,
         authorUsername: p.author_username,
         authorName: p.author_name,
-        postType: p.post_type === 'quiz' ? 'quiz' : 'message',
+        postType,
         body: p.body,
         quizSlug: p.quiz_slug ?? null,
         quizTitle: p.quiz_title ?? null,
+        versusMatchId: vId,
+        versusMatch: vId ? (versusMap[vId] ?? null) : null,
         createdAt: p.created_at,
         reactionCounts: bucket ? bucket.counts : emptyReactionCounts(),
         myReactions: bucket ? Array.from(bucket.mine) : [],
@@ -325,10 +342,12 @@ export async function publishCommunityPostRemote(input: {
   authorId: string;
   authorUsername: string;
   authorName: string;
-  postType: 'message' | 'quiz';
+  postType: 'message' | 'quiz' | 'versus';
   body: string;
   quizSlug?: string | null;
   quizTitle?: string | null;
+  versusMatchId?: string | null;
+  versusMatch?: VersusMatch | null;
 }): Promise<CommunityPost> {
   const localPost: CommunityPost = {
     id: `local-post-${Date.now()}`,
@@ -340,28 +359,40 @@ export async function publishCommunityPostRemote(input: {
     body: input.body.trim(),
     quizSlug: input.quizSlug ?? null,
     quizTitle: input.quizTitle ?? null,
+    versusMatchId: input.versusMatchId ?? input.versusMatch?.id ?? null,
+    versusMatch: input.versusMatch ?? null,
     createdAt: new Date().toISOString(),
     reactionCounts: emptyReactionCounts(),
     myReactions: [],
   };
 
-  if (!isSupabaseConfigured || !supabase || input.communityId.startsWith('local-comm-')) {
+  if (
+    !isSupabaseConfigured ||
+    !supabase ||
+    input.communityId.startsWith('local-comm-') ||
+    (input.versusMatchId && input.versusMatchId.startsWith('local-vs-'))
+  ) {
     return localPost;
   }
 
   try {
+    const insertPayload: Record<string, unknown> = {
+      community_id: input.communityId,
+      author_id: input.authorId,
+      author_username: localPost.authorUsername,
+      author_name: localPost.authorName,
+      post_type: input.postType,
+      body: localPost.body,
+      quiz_slug: localPost.quizSlug,
+      quiz_title: localPost.quizTitle,
+    };
+    if (localPost.versusMatchId) {
+      insertPayload.versus_match_id = localPost.versusMatchId;
+    }
+
     const { data, error } = await supabase
       .from('community_posts')
-      .insert({
-        community_id: input.communityId,
-        author_id: input.authorId,
-        author_username: localPost.authorUsername,
-        author_name: localPost.authorName,
-        post_type: input.postType,
-        body: localPost.body,
-        quiz_slug: localPost.quizSlug,
-        quiz_title: localPost.quizTitle,
-      })
+      .insert(insertPayload)
       .select('*')
       .single();
 

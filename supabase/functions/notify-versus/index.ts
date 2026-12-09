@@ -141,7 +141,7 @@ Deno.serve(async (req) => {
         title = '¡Ganaste el duelo Versus!';
         body = `Superaste a @${match.opponent_username} por ${cScore} – ${oScore}.`;
       }
-      deepLink = '/versus';
+      deepLink = match.community_id ? `/community/${match.community_id}` : '/versus';
     }
 
     if (!recipientUserId || recipientUserId === callerId) {

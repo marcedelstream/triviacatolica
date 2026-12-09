@@ -8,6 +8,7 @@ import {
   HeartIcon,
   LightningIcon,
   MedalIcon,
+  SealCheckIcon,
   ShieldCheckIcon,
   SparkleIcon,
   StarIcon,
@@ -98,6 +99,7 @@ export default function PublicProfileScreen() {
         username: cleanUsername,
         country: currentProfile.country ?? null,
         avatarId: currentProfile.avatarId ?? 'noe',
+        isVerifiedPriest: Boolean(currentProfile.isVerifiedPriest),
         xp: currentProfile.xp,
         streakCount: currentProfile.streakCount,
         longestStreak: currentProfile.longestStreak,
@@ -121,6 +123,7 @@ export default function PublicProfileScreen() {
       username: peer.username,
       country: peer.country ?? null,
       avatarId: peer.avatarId ?? 'noe',
+      isVerifiedPriest: Boolean(peer.isVerifiedPriest),
       xp: peer.xp,
       streakCount: peer.streakCount,
       longestStreak: peer.longestStreak ?? peer.streakCount,
@@ -137,6 +140,7 @@ export default function PublicProfileScreen() {
     currentProfile.createdAt,
     currentProfile.displayName,
     currentProfile.id,
+    currentProfile.isVerifiedPriest,
     currentProfile.longestStreak,
     currentProfile.streakCount,
     currentProfile.username,
@@ -267,6 +271,17 @@ export default function PublicProfileScreen() {
                 @{player.username}
                 {countryInfo ? ` · ${countryInfo.flag} ${countryInfo.name}` : ''}
               </Text>
+
+              {player.isVerifiedPriest ? (
+                <View style={styles.priestBadge}>
+                  <SealCheckIcon
+                    size={16}
+                    color={LIENZO.category.liturgia.color}
+                    weight="fill"
+                  />
+                  <Text style={styles.priestBadgeText}>Sacerdote verificado</Text>
+                </View>
+              ) : null}
 
               {player.rankPosition || (countryInfo && countryRankPosition) ? (
                 <View style={styles.rankChipsRow}>
@@ -499,6 +514,20 @@ const styles = StyleSheet.create({
     ...LIENZO.type.item,
     color: LIENZO.color.primaryInk,
     textAlign: 'center',
+  },
+  priestBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: LIENZO.category.liturgia.soft,
+    borderRadius: LIENZO.radius.chip,
+    paddingHorizontal: 11,
+    paddingVertical: 4,
+    marginTop: 4,
+  },
+  priestBadgeText: {
+    ...LIENZO.type.captionBold,
+    color: LIENZO.category.liturgia.color,
   },
   rankChipsRow: {
     flexDirection: 'row',

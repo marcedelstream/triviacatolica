@@ -513,11 +513,26 @@ export async function verifyEmailOtp(
   try {
     const handoff = await prepareGuestHandoff();
 
-    const { data, error } = await supabase.auth.verifyOtp({
+    let verifyResult = await supabase.auth.verifyOtp({
       email: cleanEmail,
       token: cleanToken,
       type: 'email',
     });
+
+    // Si la cuenta se creó con signUp + contraseña y Supabase emitió OTP de confirmación,
+    // el tipo puede ser 'signup' en vez de 'email'.
+    if (verifyResult.error || !verifyResult.data.user) {
+      const signupRetry = await supabase.auth.verifyOtp({
+        email: cleanEmail,
+        token: cleanToken,
+        type: 'signup',
+      });
+      if (!signupRetry.error && signupRetry.data.user) {
+        verifyResult = signupRetry;
+      }
+    }
+
+    const { data, error } = verifyResult;
 
     if (error || !data.user) {
       return {

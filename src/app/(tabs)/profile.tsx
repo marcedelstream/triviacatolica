@@ -615,9 +615,9 @@ export default function ProfileScreen() {
               <BellRingingIcon size={22} color={LIENZO.color.primary} weight="duotone" />
             </View>
             <View style={styles.settingBody}>
-              <Text style={styles.settingTitle}>Avisos y Desafío del Día</Text>
+              <Text style={styles.settingTitle}>Avisos y recordatorio de racha</Text>
               <Text style={styles.settingDesc}>
-                Recordatorio diario de las lecturas, tu racha y duelos Versus.
+                Desafío del Día (09:00), aviso de racha a las 21:00 si aún no jugaste y duelos Versus.
               </Text>
             </View>
             <Switch

@@ -9,6 +9,8 @@ interface VersusMatchRow {
   opponent_id: string | null;
   opponent_username: string;
   opponent_name: string;
+  community_id?: string | null;
+  is_open_challenge?: boolean | null;
   question_ids: unknown;
   total_questions: number;
   challenger_score: number;
@@ -28,6 +30,8 @@ function mapRow(row: VersusMatchRow): VersusMatch {
     opponentId: row.opponent_id,
     opponentUsername: row.opponent_username,
     opponentName: row.opponent_name,
+    communityId: row.community_id ?? null,
+    isOpenChallenge: Boolean(row.is_open_challenge),
     questionIds: Array.isArray(row.question_ids) ? row.question_ids.map(String) : [],
     totalQuestions: row.total_questions ?? 5,
     challengerScore: row.challenger_score ?? 0,
@@ -88,6 +92,30 @@ export async function fetchVersusMatchById(matchId: string): Promise<VersusMatch
   }
 }
 
+export async function fetchVersusMatchesByIds(
+  matchIds: string[]
+): Promise<Record<string, VersusMatch>> {
+  const uniqueIds = Array.from(
+    new Set(matchIds.filter((id) => Boolean(id) && !id.startsWith('local-vs-')))
+  );
+  if (!isSupabaseConfigured || !supabase || uniqueIds.length === 0) return {};
+  try {
+    const { data, error } = await supabase
+      .from('versus_matches')
+      .select('*')
+      .in('id', uniqueIds);
+    if (error || !data) return {};
+    const result: Record<string, VersusMatch> = {};
+    for (const row of data as VersusMatchRow[]) {
+      const mapped = mapRow(row);
+      result[mapped.id] = mapped;
+    }
+    return result;
+  } catch {
+    return {};
+  }
+}
+
 async function notifyVersusPush(matchId: string, event: 'challenged' | 'completed'): Promise<void> {
   if (!isSupabaseConfigured || !supabase || matchId.startsWith('local-vs-')) return;
   try {
@@ -106,10 +134,13 @@ export async function createVersusMatchRemote(input: {
   opponentId?: string | null;
   opponentUsername: string;
   opponentName: string;
+  communityId?: string | null;
+  isOpenChallenge?: boolean;
   questionIds: string[];
   totalQuestions: number;
   challengerScore: number;
 }): Promise<VersusMatch> {
+  const isOpen = Boolean(input.isOpenChallenge);
   const localFallback: VersusMatch = {
     id: `local-vs-${Date.now()}`,
     challengerId: input.challengerId,
@@ -118,6 +149,8 @@ export async function createVersusMatchRemote(input: {
     opponentId: input.opponentId ?? null,
     opponentUsername: input.opponentUsername,
     opponentName: input.opponentName,
+    communityId: input.communityId ?? null,
+    isOpenChallenge: isOpen,
     questionIds: input.questionIds,
     totalQuestions: input.totalQuestions,
     challengerScore: input.challengerScore,
@@ -128,25 +161,37 @@ export async function createVersusMatchRemote(input: {
     completedAt: null,
   };
 
-  if (!isSupabaseConfigured || !supabase) {
+  if (
+    !isSupabaseConfigured ||
+    !supabase ||
+    (input.communityId && input.communityId.startsWith('local-comm-'))
+  ) {
     return localFallback;
   }
 
   try {
+    const insertPayload: Record<string, unknown> = {
+      challenger_id: input.challengerId,
+      challenger_username: input.challengerUsername,
+      challenger_name: input.challengerName,
+      opponent_id: input.opponentId ?? null,
+      opponent_username: input.opponentUsername,
+      opponent_name: input.opponentName,
+      question_ids: input.questionIds,
+      total_questions: input.totalQuestions,
+      challenger_score: input.challengerScore,
+      status: 'waiting_opponent',
+    };
+    if (input.communityId) {
+      insertPayload.community_id = input.communityId;
+    }
+    if (isOpen) {
+      insertPayload.is_open_challenge = true;
+    }
+
     const { data, error } = await supabase
       .from('versus_matches')
-      .insert({
-        challenger_id: input.challengerId,
-        challenger_username: input.challengerUsername,
-        challenger_name: input.challengerName,
-        opponent_id: input.opponentId ?? null,
-        opponent_username: input.opponentUsername,
-        opponent_name: input.opponentName,
-        question_ids: input.questionIds,
-        total_questions: input.totalQuestions,
-        challenger_score: input.challengerScore,
-        status: 'waiting_opponent',
-      })
+      .insert(insertPayload)
       .select('*')
       .single();
 
@@ -154,7 +199,9 @@ export async function createVersusMatchRemote(input: {
       return localFallback;
     }
     const created = mapRow(data as VersusMatchRow);
-    void notifyVersusPush(created.id, 'challenged');
+    if (!isOpen) {
+      void notifyVersusPush(created.id, 'challenged');
+    }
     return created;
   } catch {
     return localFallback;
@@ -164,14 +211,26 @@ export async function createVersusMatchRemote(input: {
 export async function completeOpponentVersusTurn(input: {
   match: VersusMatch;
   opponentId: string;
+  opponentUsername?: string;
+  opponentName?: string;
   opponentScore: number;
 }): Promise<VersusMatch> {
   const winner = resolveVersusWinner(input.match.challengerScore, input.opponentScore);
   const completedAt = new Date().toISOString();
+  const resolvedOpponentUsername =
+    input.match.isOpenChallenge || !input.match.opponentUsername
+      ? (input.opponentUsername || 'peregrino')
+      : input.match.opponentUsername;
+  const resolvedOpponentName =
+    input.match.isOpenChallenge || !input.match.opponentName || input.match.opponentName === 'Cualquier miembro'
+      ? (input.opponentName || `@${resolvedOpponentUsername}`)
+      : input.match.opponentName;
 
   const updatedLocal: VersusMatch = {
     ...input.match,
     opponentId: input.match.opponentId ?? input.opponentId,
+    opponentUsername: resolvedOpponentUsername,
+    opponentName: resolvedOpponentName,
     opponentScore: input.opponentScore,
     status: 'completed',
     winner,
@@ -183,20 +242,32 @@ export async function completeOpponentVersusTurn(input: {
   }
 
   try {
+    const updatePayload: Record<string, unknown> = {
+      opponent_id: input.opponentId,
+      opponent_score: input.opponentScore,
+      status: 'completed',
+      winner,
+      completed_at: completedAt,
+    };
+    if (input.match.isOpenChallenge || !input.match.opponentUsername) {
+      updatePayload.opponent_username = resolvedOpponentUsername;
+      updatePayload.opponent_name = resolvedOpponentName;
+    }
+
     const { data, error } = await supabase
       .from('versus_matches')
-      .update({
-        opponent_id: input.opponentId,
-        opponent_score: input.opponentScore,
-        status: 'completed',
-        winner,
-        completed_at: completedAt,
-      })
+      .update(updatePayload)
       .eq('id', input.match.id)
+      .eq('status', 'waiting_opponent')
       .select('*')
-      .single();
+      .maybeSingle();
 
     if (error || !data) {
+      // Si otro miembro de la sala acaba de completar este desafío abierto antes, devolvemos el resultado real
+      const latest = await fetchVersusMatchById(input.match.id);
+      if (latest && latest.status === 'completed') {
+        return latest;
+      }
       return updatedLocal;
     }
     const resolved = mapRow(data as VersusMatchRow);

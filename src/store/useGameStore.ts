@@ -57,6 +57,7 @@ import {
   cancelDailyChallengeReminder,
   registerPushTokenForUser,
   requestNotificationPermissionAndSetup,
+  syncStreakReminder,
 } from '@/services/pushService';
 import {
   fetchLeaderboard,
@@ -244,10 +245,12 @@ interface GameState {
   joinCommunityByCode: (code: string) => Promise<{ ok: boolean; community?: Community; message: string }>;
   publishCommunityPost: (input: {
     communityId: string;
-    postType: 'message' | 'quiz';
+    postType: 'message' | 'quiz' | 'versus';
     body: string;
     quizSlug?: string | null;
     quizTitle?: string | null;
+    versusMatchId?: string | null;
+    versusMatch?: VersusMatch | null;
   }) => Promise<CommunityPost>;
   toggleCommunityReaction: (
     communityId: string,
@@ -383,6 +386,7 @@ async function mergeAuthenticatedSession(
       avatarId: r.avatarId ?? baseProfile.avatarId ?? DEFAULT_AVATAR_ID,
       language: r.language ?? baseProfile.language ?? 'es',
       isPremium: Boolean(baseProfile.isPremium || r.isPremium),
+      isVerifiedPriest: Boolean(r.isVerifiedPriest || baseProfile.isVerifiedPriest),
       xp: Math.max(baseProfile.xp, r.xp ?? 0),
       longestStreak: Math.max(baseProfile.longestStreak, r.longestStreak ?? 0),
       streakCount:
@@ -502,6 +506,7 @@ export const useGameStore = create<GameState>()(
                 avatarId: r.avatarId ?? hydratedProfile.avatarId ?? DEFAULT_AVATAR_ID,
                 language: r.language ?? hydratedProfile.language ?? 'es',
                 isPremium: Boolean(hydratedProfile.isPremium || r.isPremium),
+        isVerifiedPriest: Boolean(r.isVerifiedPriest || hydratedProfile.isVerifiedPriest),
                 xp: Math.max(hydratedProfile.xp, r.xp ?? 0),
                 streakCount: Math.max(hydratedProfile.streakCount, r.streakCount ?? 0),
                 longestStreak: Math.max(hydratedProfile.longestStreak, r.longestStreak ?? 0),
@@ -532,6 +537,14 @@ export const useGameStore = create<GameState>()(
             leaderboardPeers: catalog.leaderboard,
             profile: hydratedProfile,
             levelProgress: hydratedProgress,
+          });
+
+          // Sincronizar recordatorio diario de racha a las 21:00 (omite hoy si ya jugó hoy)
+          void syncStreakReminder({
+            enabled: get().notificationsEnabled,
+            lastPlayedDate: hydratedProfile.lastPlayedDate,
+            streakCount: hydratedProfile.streakCount,
+            language: hydratedProfile.language,
           });
         } catch {
           set({ isBootstrapping: false });
@@ -654,7 +667,23 @@ export const useGameStore = create<GameState>()(
       upsertVersusMatch: (match) => {
         set((state) => {
           const rest = state.versusMatches.filter((m) => m.id !== match.id);
-          return { versusMatches: [match, ...rest].slice(0, 30) };
+          // Reflejar al instante el resultado del duelo en las tarjetas de salas donde aparezca
+          let updatedRooms: Record<string, CommunityPost[]> | null = null;
+          for (const [roomId, roomPosts] of Object.entries(state.communityPostsByRoom)) {
+            if (!roomPosts.some((p) => p.versusMatchId === match.id || p.versusMatch?.id === match.id)) {
+              continue;
+            }
+            if (!updatedRooms) updatedRooms = { ...state.communityPostsByRoom };
+            updatedRooms[roomId] = roomPosts.map((p) =>
+              p.versusMatchId === match.id || p.versusMatch?.id === match.id
+                ? { ...p, versusMatchId: match.id, versusMatch: match }
+                : p
+            );
+          }
+          return {
+            versusMatches: [match, ...rest].slice(0, 30),
+            ...(updatedRooms ? { communityPostsByRoom: updatedRooms } : {}),
+          };
         });
       },
 
@@ -681,10 +710,14 @@ export const useGameStore = create<GameState>()(
         const userId = get().profile.id;
         const remote = await fetchCommunityPostsRemote(communityId, userId);
         if (!remote) return;
+        const seen = new Set(remote.map((p) => p.id));
+        const localOnly = (get().communityPostsByRoom[communityId] ?? []).filter(
+          (p) => p.id.startsWith('local-post-') && !seen.has(p.id)
+        );
         set((state) => ({
           communityPostsByRoom: {
             ...state.communityPostsByRoom,
-            [communityId]: remote,
+            [communityId]: [...localOnly, ...remote],
           },
         }));
       },
@@ -761,6 +794,8 @@ export const useGameStore = create<GameState>()(
           body: input.body,
           quizSlug: input.quizSlug,
           quizTitle: input.quizTitle,
+          versusMatchId: input.versusMatchId,
+          versusMatch: input.versusMatch,
         });
         set((state) => ({
           communityPostsByRoom: {
@@ -937,6 +972,13 @@ export const useGameStore = create<GameState>()(
         });
 
         syncProfile(updatedProfile);
+        // Al activar la racha hoy, cancelamos el aviso de las 21:00 de esta noche y agendamos desde mañana
+        void syncStreakReminder({
+          enabled: get().notificationsEnabled,
+          lastPlayedDate: updatedProfile.lastPlayedDate,
+          streakCount: updatedProfile.streakCount,
+          language: updatedProfile.language,
+        });
         void recordCommunityStreakRemote();
 
         // Actualizar racha grupal local de las salas donde participa el usuario
@@ -1017,8 +1059,12 @@ export const useGameStore = create<GameState>()(
       dismissNotificationPrompt: () => set({ hasPromptedNotifications: true }),
 
       enableNotifications: async () => {
-        const userId = get().profile.id;
-        const granted = await requestNotificationPermissionAndSetup(userId);
+        const profile = get().profile;
+        const granted = await requestNotificationPermissionAndSetup(profile.id, {
+          lastPlayedDate: profile.lastPlayedDate,
+          streakCount: profile.streakCount,
+          language: profile.language,
+        });
         set({
           hasPromptedNotifications: true,
           notificationsEnabled: granted,
@@ -1096,6 +1142,13 @@ export const useGameStore = create<GameState>()(
         };
         set({ profile: updatedProfile });
         syncProfile(updatedProfile);
+        // Actualizar idioma del recordatorio diario de racha a las 21:00
+        void syncStreakReminder({
+          enabled: get().notificationsEnabled,
+          lastPlayedDate: updatedProfile.lastPlayedDate,
+          streakCount: updatedProfile.streakCount,
+          language: updatedProfile.language,
+        });
       },
 
       toggleTimer: () => {

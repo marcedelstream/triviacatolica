@@ -1,6 +1,7 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import {
   AppleLogoIcon,
+  ArrowLeftIcon,
   CheckCircleIcon,
   EnvelopeSimpleIcon,
   GoogleLogoIcon,
@@ -25,24 +26,29 @@ import { LIENZO } from '@/constants/theme';
 import { sendEmailOtp, updateUserPassword } from '@/services/authService';
 import { useGameStore } from '@/store/useGameStore';
 
-type AuthMode = 'login' | 'signup' | 'otp' | 'otp_verify' | 'set_password';
+type AuthMode = 'choose' | 'signup' | 'login' | 'otp' | 'otp_verify' | 'set_password';
 
 export default function AuthModalScreen() {
   const router = useRouter();
-  const { nextLevelId, reason } = useLocalSearchParams<{
+  const { nextLevelId, reason, initialMode } = useLocalSearchParams<{
     nextLevelId?: string;
     reason?: string;
+    initialMode?: string;
   }>();
   const profile = useGameStore((s) => s.profile);
-  const linkAccount = useGameStore((s) => s.linkAccount);
   const signInWithPassword = useGameStore((s) => s.signInWithPassword);
   const signUpWithPassword = useGameStore((s) => s.signUpWithPassword);
   const completeEmailOtpLogin = useGameStore((s) => s.completeEmailOtpLogin);
   const dismissSoftAuth = useGameStore((s) => s.dismissSoftAuth);
 
   const isGuestLimit = reason === 'guest_limit';
+  const isOnboarding = reason === 'onboarding';
 
-  const [mode, setMode] = useState<AuthMode>('login');
+  const [mode, setMode] = useState<AuthMode>(() => {
+    if (initialMode === 'login') return 'login';
+    if (initialMode === 'signup') return 'signup';
+    return 'choose';
+  });
   const [name, setName] = useState(
     profile.displayName === 'Peregrino' ? '' : profile.displayName
   );
@@ -54,8 +60,13 @@ export default function AuthModalScreen() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
 
+  const switchMode = (next: AuthMode) => {
+    setMode(next);
+    setErrorMessage(null);
+    setInfoMessage(null);
+  };
+
   const proceedAfterAuthSuccess = () => {
-    // Nunca reenviar al onboarding a un usuario que ya inició sesión.
     if (nextLevelId) {
       router.replace({
         pathname: '/play/[levelId]',
@@ -77,6 +88,19 @@ export default function AuthModalScreen() {
     } else {
       router.replace('/(tabs)');
     }
+  };
+
+  const handleBackStep = () => {
+    if (mode === 'otp') {
+      switchMode('login');
+      return;
+    }
+    if (mode === 'otp_verify') {
+      setOtpCode('');
+      switchMode(password ? 'signup' : 'otp');
+      return;
+    }
+    switchMode('choose');
   };
 
   const handlePasswordSubmit = async () => {
@@ -135,9 +159,10 @@ export default function AuthModalScreen() {
       setErrorMessage(res.message);
       return;
     }
-    // Si venía del flujo "Entrar con código / Olvidé mi contraseña", ofrecer guardar contraseña ahora
     if (!password) {
-      setInfoMessage('¡Sesión verificada! Si querés, elegí una contraseña para entrar más rápido la próxima vez.');
+      setInfoMessage(
+        '¡Sesión verificada! Si querés, elegí una contraseña para entrar más rápido la próxima vez.'
+      );
       setMode('set_password');
       return;
     }
@@ -157,30 +182,41 @@ export default function AuthModalScreen() {
     }
   };
 
-  const handleLinkOAuth = async (provider: 'google' | 'apple') => {
-    if (isLoading) return;
-    setErrorMessage(null);
-    setInfoMessage(null);
-    setIsLoading(true);
-    const res = await linkAccount(provider, name.trim() || undefined);
-    setIsLoading(false);
-    if (res.ok) {
-      proceedAfterAuthSuccess();
-    } else {
-      setErrorMessage(res.message);
-    }
-  };
+  const showBackArrow =
+    mode === 'signup' || mode === 'login' || mode === 'otp' || mode === 'otp_verify';
+
+  const topTitle =
+    mode === 'signup'
+      ? 'Crear cuenta'
+      : mode === 'login'
+        ? 'Iniciar sesión'
+        : mode === 'otp' || mode === 'otp_verify'
+          ? 'Código al correo'
+          : mode === 'set_password'
+            ? 'Tu contraseña'
+            : 'Tu cuenta';
 
   return (
     <ScreenFrame edges={['top', 'bottom']}>
       <View style={styles.topBar}>
-        <View style={styles.topSpacer} />
-        <Text style={styles.topTitle}>
-          {mode === 'signup' ? 'Crear cuenta' : 'Tu cuenta'}
-        </Text>
+        {showBackArrow ? (
+          <Pressable
+            onPress={handleBackStep}
+            style={styles.iconBtn}
+            accessibilityRole="button"
+            accessibilityLabel="Volver a las opciones de ingreso"
+          >
+            <ArrowLeftIcon size={24} color={LIENZO.color.ink} weight="regular" />
+          </Pressable>
+        ) : (
+          <View style={styles.topSpacer} />
+        )}
+
+        <Text style={styles.topTitle}>{topTitle}</Text>
+
         <Pressable
           onPress={handleClose}
-          style={styles.closeBtn}
+          style={styles.iconBtn}
           accessibilityRole="button"
           accessibilityLabel="Cerrar"
         >
@@ -198,9 +234,9 @@ export default function AuthModalScreen() {
           showsVerticalScrollIndicator={false}
         >
           <View style={styles.iconWrap}>
-            {mode === 'otp' || mode === 'otp_verify' ? (
+            {mode === 'otp' || mode === 'otp_verify' || mode === 'signup' ? (
               <EnvelopeSimpleIcon size={36} color={LIENZO.color.primary} weight="duotone" />
-            ) : mode === 'set_password' ? (
+            ) : mode === 'set_password' || mode === 'login' ? (
               <LockKeyIcon size={36} color={LIENZO.color.primary} weight="duotone" />
             ) : (
               <ShieldCheckIcon size={36} color={LIENZO.color.primary} weight="duotone" />
@@ -208,12 +244,16 @@ export default function AuthModalScreen() {
           </View>
 
           <Text style={styles.title}>
-            {isGuestLimit && (mode === 'login' || mode === 'signup')
-              ? '¡Te gustó tu primer quiz!'
-              : mode === 'login'
-                ? 'Iniciá sesión en tu cuenta'
-                : mode === 'signup'
+            {mode === 'choose'
+              ? isGuestLimit
+                ? '¡Te gustó tu primer quiz!'
+                : isOnboarding
                   ? 'Creá tu cuenta gratis'
+                  : 'Guardá tu progreso'
+              : mode === 'signup'
+                ? 'Registrate con tu correo'
+                : mode === 'login'
+                  ? 'Iniciá sesión'
                   : mode === 'otp'
                     ? 'Entrar con código al correo'
                     : mode === 'otp_verify'
@@ -222,54 +262,22 @@ export default function AuthModalScreen() {
           </Text>
 
           <Text style={styles.body}>
-            {isGuestLimit && (mode === 'login' || mode === 'signup')
-              ? `Creá tu cuenta o iniciá sesión para seguir jugando, conservar tus ${profile.xp} XP y entrar al Ranking.`
-              : mode === 'otp'
-                ? 'Te enviamos un código de 6 dígitos a tu correo para recuperar acceso o definir contraseña.'
-                : mode === 'otp_verify'
-                  ? `Revisá tu correo (${email.trim().toLowerCase()}) y escribí el código.`
-                  : mode === 'set_password'
-                    ? 'Así la próxima vez entrás directo con tu correo y contraseña.'
-                    : `Conservá tus ${profile.xp} XP, tu racha y tu lugar en el Ranking en todos tus dispositivos.`}
+            {mode === 'choose'
+              ? isGuestLimit
+                ? `Creá tu cuenta para seguir jugando, conservar tus ${profile.xp} XP y entrar al Ranking.`
+                : isOnboarding
+                  ? 'Guardá tu racha, tus XP, tu @usuario y participá en desafíos y salas con tu comunidad.'
+                  : `Conservá tus ${profile.xp} XP, tu racha y tu lugar en el Ranking en todos tus dispositivos.`
+              : mode === 'signup'
+                ? 'Completá tu correo y elegí una contraseña para empezar.'
+                : mode === 'login'
+                  ? 'Ingresá con tu correo y contraseña para recuperar tu racha y tus XP.'
+                  : mode === 'otp'
+                    ? 'Te enviamos un código de 6 dígitos a tu correo para recuperar acceso o definir contraseña.'
+                    : mode === 'otp_verify'
+                      ? `Revisá tu correo (${email.trim().toLowerCase()}) y escribí el código.`
+                      : 'Así la próxima vez entrás directo con tu correo y contraseña.'}
           </Text>
-
-          {mode === 'login' || mode === 'signup' ? (
-            <View style={styles.segmentWrap}>
-              <Pressable
-                onPress={() => {
-                  setMode('login');
-                  setErrorMessage(null);
-                  setInfoMessage(null);
-                }}
-                style={[styles.segmentBtn, mode === 'login' && styles.segmentBtnActive]}
-                accessibilityRole="tab"
-                accessibilityState={{ selected: mode === 'login' }}
-              >
-                <Text
-                  style={[styles.segmentText, mode === 'login' && styles.segmentTextActive]}
-                >
-                  Iniciar sesión
-                </Text>
-              </Pressable>
-
-              <Pressable
-                onPress={() => {
-                  setMode('signup');
-                  setErrorMessage(null);
-                  setInfoMessage(null);
-                }}
-                style={[styles.segmentBtn, mode === 'signup' && styles.segmentBtnActive]}
-                accessibilityRole="tab"
-                accessibilityState={{ selected: mode === 'signup' }}
-              >
-                <Text
-                  style={[styles.segmentText, mode === 'signup' && styles.segmentTextActive]}
-                >
-                  Crear cuenta
-                </Text>
-              </Pressable>
-            </View>
-          ) : null}
 
           {infoMessage ? (
             <View style={styles.infoBox}>
@@ -284,114 +292,149 @@ export default function AuthModalScreen() {
             </View>
           ) : null}
 
-          {mode === 'login' || mode === 'signup' ? (
-            <>
-              <View style={styles.form}>
-                {mode === 'signup' ? (
-                  <View style={styles.field}>
-                    <Text style={styles.fieldLabel}>Tu nombre</Text>
-                    <TextInput
-                      value={name}
-                      onChangeText={setName}
-                      placeholder="Ej.: Marta"
-                      placeholderTextColor={LIENZO.color.ink2}
-                      style={styles.input}
-                    />
-                  </View>
-                ) : null}
+          {mode === 'choose' ? (
+            <View style={styles.chooseWrap}>
+              {/* Opción #1: Correo electrónico */}
+              <Pressable
+                onPress={() => switchMode('signup')}
+                style={({ pressed }) => [styles.primaryBtn, pressed && styles.pressed]}
+                accessibilityRole="button"
+              >
+                <EnvelopeSimpleIcon size={22} color={LIENZO.color.onPrimary} weight="duotone" />
+                <Text style={styles.primaryBtnText}>Ingresar con correo electrónico</Text>
+              </Pressable>
 
-                <View style={styles.field}>
-                  <Text style={styles.fieldLabel}>Correo electrónico</Text>
-                  <TextInput
-                    value={email}
-                    onChangeText={setEmail}
-                    placeholder="tu@correo.com"
-                    placeholderTextColor={LIENZO.color.ink2}
-                    keyboardType="email-address"
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                    style={styles.input}
-                  />
-                </View>
-
-                <View style={styles.field}>
-                  <Text style={styles.fieldLabel}>Contraseña</Text>
-                  <TextInput
-                    value={password}
-                    onChangeText={setPassword}
-                    placeholder={mode === 'signup' ? 'Mínimo 6 caracteres' : 'Tu contraseña'}
-                    placeholderTextColor={LIENZO.color.ink2}
-                    secureTextEntry
-                    autoCapitalize="none"
-                    style={styles.input}
-                    returnKeyType="done"
-                    onSubmitEditing={() => void handlePasswordSubmit()}
-                  />
-                </View>
-
-                <Pressable
-                  onPress={() => void handlePasswordSubmit()}
-                  disabled={isLoading || !email.trim() || password.length < 6}
-                  style={({ pressed }) => [
-                    styles.primaryBtn,
-                    (isLoading || !email.trim() || password.length < 6) && styles.disabledBtn,
-                    pressed && styles.pressed,
-                  ]}
+              {/* Google y Apple como Próximamente */}
+              <View style={styles.comingSoonGroup}>
+                <View
+                  style={styles.comingSoonBtn}
                   accessibilityRole="button"
+                  accessibilityState={{ disabled: true }}
+                  accessibilityLabel="Continuar con Google, próximamente"
                 >
-                  <LockKeyIcon size={20} color={LIENZO.color.onPrimary} weight="duotone" />
-                  <Text style={styles.primaryBtnText}>
-                    {isLoading
-                      ? 'Procesando…'
-                      : mode === 'login'
-                        ? 'Iniciar sesión'
-                        : 'Crear cuenta'}
-                  </Text>
-                </Pressable>
+                  <GoogleLogoIcon size={21} color={LIENZO.color.ink2} weight="duotone" />
+                  <Text style={styles.comingSoonBtnText}>Continuar con Google</Text>
+                  <View style={styles.comingSoonPill}>
+                    <Text style={styles.comingSoonPillText}>Próximamente</Text>
+                  </View>
+                </View>
 
+                <View
+                  style={styles.comingSoonBtn}
+                  accessibilityRole="button"
+                  accessibilityState={{ disabled: true }}
+                  accessibilityLabel="Continuar con Apple, próximamente"
+                >
+                  <AppleLogoIcon size={21} color={LIENZO.color.ink2} weight="duotone" />
+                  <Text style={styles.comingSoonBtnText}>Continuar con Apple</Text>
+                  <View style={styles.comingSoonPill}>
+                    <Text style={styles.comingSoonPillText}>Próximamente</Text>
+                  </View>
+                </View>
+              </View>
+
+              {/* Abajo, solo en letras: ¿Ya tenés cuenta? Iniciá sesión */}
+              <Pressable
+                onPress={() => switchMode('login')}
+                style={styles.inlineLinkBtn}
+                accessibilityRole="button"
+              >
+                <Text style={styles.inlineLinkText}>
+                  ¿Ya tenés cuenta?{' '}
+                  <Text style={styles.inlineLinkAccent}>Iniciá sesión</Text>
+                </Text>
+              </Pressable>
+            </View>
+          ) : mode === 'signup' || mode === 'login' ? (
+            <View style={styles.form}>
+              {mode === 'signup' ? (
+                <View style={styles.field}>
+                  <Text style={styles.fieldLabel}>Tu nombre</Text>
+                  <TextInput
+                    value={name}
+                    onChangeText={setName}
+                    placeholder="Ej.: Marta"
+                    placeholderTextColor={LIENZO.color.ink2}
+                    style={styles.input}
+                  />
+                </View>
+              ) : null}
+
+              <View style={styles.field}>
+                <Text style={styles.fieldLabel}>Correo electrónico</Text>
+                <TextInput
+                  value={email}
+                  onChangeText={setEmail}
+                  placeholder="tu@correo.com"
+                  placeholderTextColor={LIENZO.color.ink2}
+                  keyboardType="email-address"
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  autoFocus
+                  style={styles.input}
+                />
+              </View>
+
+              <View style={styles.field}>
+                <Text style={styles.fieldLabel}>Contraseña</Text>
+                <TextInput
+                  value={password}
+                  onChangeText={setPassword}
+                  placeholder={mode === 'signup' ? 'Mínimo 6 caracteres' : 'Tu contraseña'}
+                  placeholderTextColor={LIENZO.color.ink2}
+                  secureTextEntry
+                  autoCapitalize="none"
+                  style={styles.input}
+                  returnKeyType="done"
+                  onSubmitEditing={() => void handlePasswordSubmit()}
+                />
+              </View>
+
+              <Pressable
+                onPress={() => void handlePasswordSubmit()}
+                disabled={isLoading || !email.trim() || password.length < 6}
+                style={({ pressed }) => [
+                  styles.primaryBtn,
+                  (isLoading || !email.trim() || password.length < 6) && styles.disabledBtn,
+                  pressed && styles.pressed,
+                ]}
+                accessibilityRole="button"
+              >
+                <LockKeyIcon size={20} color={LIENZO.color.onPrimary} weight="duotone" />
+                <Text style={styles.primaryBtnText}>
+                  {isLoading
+                    ? 'Procesando…'
+                    : mode === 'login'
+                      ? 'Iniciar sesión'
+                      : 'Crear cuenta'}
+                </Text>
+              </Pressable>
+
+              {mode === 'login' ? (
                 <Pressable
-                  onPress={() => {
-                    setMode('otp');
-                    setErrorMessage(null);
-                    setInfoMessage(null);
-                  }}
+                  onPress={() => switchMode('otp')}
                   style={styles.helperLinkBtn}
                   accessibilityRole="button"
                 >
                   <Text style={styles.textLinkPrimary}>
-                    ¿Olvidaste tu contraseña o entrabas con código? Entrar con código al correo
+                    ¿Olvidaste tu contraseña? Entrar con código al correo
                   </Text>
                 </Pressable>
-              </View>
+              ) : null}
 
-              <View style={styles.dividerRow}>
-                <View style={styles.dividerLine} />
-                <Text style={styles.dividerText}>o también</Text>
-                <View style={styles.dividerLine} />
-              </View>
-
-              <View style={styles.oauthActions}>
-                <Pressable
-                  onPress={() => void handleLinkOAuth('google')}
-                  disabled={isLoading}
-                  style={({ pressed }) => [styles.secondaryBtn, pressed && styles.pressed]}
-                  accessibilityRole="button"
-                >
-                  <GoogleLogoIcon size={22} color={LIENZO.color.ink} weight="duotone" />
-                  <Text style={styles.secondaryBtnText}>Continuar con Google</Text>
-                </Pressable>
-
-                <Pressable
-                  onPress={() => void handleLinkOAuth('apple')}
-                  disabled={isLoading}
-                  style={({ pressed }) => [styles.secondaryBtn, pressed && styles.pressed]}
-                  accessibilityRole="button"
-                >
-                  <AppleLogoIcon size={22} color={LIENZO.color.ink} weight="duotone" />
-                  <Text style={styles.secondaryBtnText}>Continuar con Apple</Text>
-                </Pressable>
-              </View>
-            </>
+              <Pressable
+                onPress={() => switchMode(mode === 'signup' ? 'login' : 'signup')}
+                style={styles.inlineLinkBtn}
+                accessibilityRole="button"
+              >
+                <Text style={styles.inlineLinkText}>
+                  {mode === 'signup' ? '¿Ya tenés cuenta? ' : '¿Todavía no tenés cuenta? '}
+                  <Text style={styles.inlineLinkAccent}>
+                    {mode === 'signup' ? 'Iniciá sesión' : 'Registrate gratis'}
+                  </Text>
+                </Text>
+              </Pressable>
+            </View>
           ) : mode === 'otp' ? (
             <View style={styles.form}>
               <View style={styles.field}>
@@ -404,6 +447,7 @@ export default function AuthModalScreen() {
                   keyboardType="email-address"
                   autoCapitalize="none"
                   autoCorrect={false}
+                  autoFocus
                   style={styles.input}
                   returnKeyType="send"
                   onSubmitEditing={() => void handleSendOtp()}
@@ -427,15 +471,11 @@ export default function AuthModalScreen() {
               </Pressable>
 
               <Pressable
-                onPress={() => {
-                  setMode('login');
-                  setErrorMessage(null);
-                  setInfoMessage(null);
-                }}
-                style={styles.skipBtn}
+                onPress={() => switchMode('login')}
+                style={styles.inlineLinkBtn}
                 accessibilityRole="button"
               >
-                <Text style={styles.skipText}>Volver a iniciar sesión con contraseña</Text>
+                <Text style={styles.inlineLinkText}>Volver a iniciar sesión con contraseña</Text>
               </Pressable>
             </View>
           ) : mode === 'otp_verify' ? (
@@ -471,9 +511,8 @@ export default function AuthModalScreen() {
               <View style={styles.otpFooterRow}>
                 <Pressable
                   onPress={() => {
-                    setMode('otp');
                     setOtpCode('');
-                    setErrorMessage(null);
+                    switchMode('otp');
                   }}
                   style={styles.textLinkBtn}
                   accessibilityRole="button"
@@ -502,6 +541,7 @@ export default function AuthModalScreen() {
                   placeholderTextColor={LIENZO.color.ink2}
                   secureTextEntry
                   autoCapitalize="none"
+                  autoFocus
                   style={styles.input}
                   returnKeyType="done"
                   onSubmitEditing={() => void handleSaveNewPassword()}
@@ -525,19 +565,13 @@ export default function AuthModalScreen() {
 
               <Pressable
                 onPress={proceedAfterAuthSuccess}
-                style={styles.skipBtn}
+                style={styles.inlineLinkBtn}
                 accessibilityRole="button"
               >
-                <Text style={styles.skipText}>Entrar sin cambiarla ahora</Text>
+                <Text style={styles.inlineLinkText}>Entrar sin cambiarla ahora</Text>
               </Pressable>
             </View>
           )}
-
-          {!isGuestLimit && (mode === 'login' || mode === 'signup') ? (
-            <Pressable onPress={handleClose} style={styles.skipBtn} accessibilityRole="button">
-              <Text style={styles.skipText}>Seguir como invitado por ahora</Text>
-            </Pressable>
-          ) : null}
         </ScrollView>
       </KeyboardAvoidingView>
     </ScreenFrame>
@@ -565,7 +599,7 @@ const styles = StyleSheet.create({
     ...LIENZO.type.section,
     color: LIENZO.color.ink,
   },
-  closeBtn: {
+  iconBtn: {
     width: LIENZO.touchMin,
     height: LIENZO.touchMin,
     alignItems: 'center',
@@ -581,8 +615,8 @@ const styles = StyleSheet.create({
     gap: LIENZO.space.md,
   },
   iconWrap: {
-    width: 64,
-    height: 64,
+    width: 68,
+    height: 68,
     borderRadius: LIENZO.radius.block,
     backgroundColor: LIENZO.color.primarySoft,
     alignItems: 'center',
@@ -599,30 +633,57 @@ const styles = StyleSheet.create({
     color: LIENZO.color.ink2,
     textAlign: 'center',
   },
-  segmentWrap: {
-    flexDirection: 'row',
-    backgroundColor: LIENZO.color.track,
+  chooseWrap: {
+    gap: LIENZO.space.md,
+    marginTop: LIENZO.space.xs,
+  },
+  comingSoonGroup: {
+    gap: LIENZO.space.sm,
+  },
+  comingSoonBtn: {
+    width: '100%',
+    minHeight: 52,
     borderRadius: LIENZO.radius.icon,
-    padding: 4,
-    gap: 4,
-  },
-  segmentBtn: {
-    flex: 1,
-    minHeight: 42,
-    borderRadius: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  segmentBtnActive: {
+    borderWidth: LIENZO.borderWidth.card,
+    borderColor: LIENZO.color.line,
     backgroundColor: LIENZO.color.bg,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: LIENZO.space.sm,
+    paddingHorizontal: LIENZO.space.md,
+    opacity: 0.72,
   },
-  segmentText: {
+  comingSoonBtnText: {
     ...LIENZO.type.smallSemiBold,
     color: LIENZO.color.ink2,
+    flex: 1,
   },
-  segmentTextActive: {
-    color: LIENZO.color.primaryInk,
-    fontFamily: LIENZO.font.bold,
+  comingSoonPill: {
+    backgroundColor: LIENZO.color.track,
+    borderRadius: LIENZO.radius.chip,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  comingSoonPillText: {
+    fontSize: 13,
+    lineHeight: 16,
+    fontFamily: LIENZO.font.semiBold,
+    color: LIENZO.color.ink2,
+  },
+  inlineLinkBtn: {
+    minHeight: LIENZO.touchMin,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 6,
+  },
+  inlineLinkText: {
+    ...LIENZO.type.small,
+    color: LIENZO.color.ink2,
+    textAlign: 'center',
+  },
+  inlineLinkAccent: {
+    ...LIENZO.type.smallBold,
+    color: LIENZO.color.primary,
   },
   infoBox: {
     flexDirection: 'row',
@@ -649,6 +710,7 @@ const styles = StyleSheet.create({
   },
   form: {
     gap: LIENZO.space.md,
+    marginTop: LIENZO.space.xs,
   },
   field: {
     gap: 6,
@@ -705,27 +767,9 @@ const styles = StyleSheet.create({
     color: LIENZO.color.primary,
     textAlign: 'center',
   },
-  dividerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: LIENZO.space.md,
-    marginVertical: 4,
-  },
-  dividerLine: {
-    flex: 1,
-    height: 1,
-    backgroundColor: LIENZO.color.line,
-  },
-  dividerText: {
-    ...LIENZO.type.caption,
-    color: LIENZO.color.ink2,
-  },
-  oauthActions: {
-    gap: LIENZO.space.sm,
-  },
   primaryBtn: {
     width: '100%',
-    minHeight: 52,
+    minHeight: 54,
     borderRadius: LIENZO.radius.icon,
     backgroundColor: LIENZO.color.primary,
     flexDirection: 'row',
@@ -738,35 +782,8 @@ const styles = StyleSheet.create({
     ...LIENZO.type.button,
     color: LIENZO.color.onPrimary,
   },
-  secondaryBtn: {
-    width: '100%',
-    minHeight: 50,
-    borderRadius: LIENZO.radius.icon,
-    borderWidth: LIENZO.borderWidth.card,
-    borderColor: LIENZO.color.line,
-    backgroundColor: LIENZO.color.bg,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: LIENZO.space.sm,
-    paddingHorizontal: LIENZO.space.lg,
-  },
-  secondaryBtnText: {
-    ...LIENZO.type.button,
-    color: LIENZO.color.ink,
-  },
   disabledBtn: {
     opacity: 0.5,
-  },
-  skipBtn: {
-    minHeight: LIENZO.touchMin,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 4,
-  },
-  skipText: {
-    ...LIENZO.type.smallSemiBold,
-    color: LIENZO.color.ink2,
   },
   pressed: {
     opacity: 0.9,

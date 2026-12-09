@@ -10,6 +10,34 @@ export function getTodayDateKey(date = new Date()): string {
   return `${y}-${m}-${d}`;
 }
 
+function getIsoWeekNumber(dateKey: string): number {
+  const parts = dateKey.split('-').map((n) => Number.parseInt(n, 10));
+  const d =
+    parts.length === 3 && parts.every(Number.isFinite)
+      ? new Date(Date.UTC(parts[0], parts[1] - 1, parts[2]))
+      : new Date();
+  const dayNum = d.getUTCDay() || 7;
+  d.setUTCDate(d.getUTCDate() + 4 - dayNum);
+  const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+  return Math.ceil(((d.getTime() - yearStart.getTime()) / 86_400_000 + 1) / 7);
+}
+
+/**
+ * Devuelve una etiqueta corta con el número de semana para el encabezado del Desafío del Día
+ * (ej. "Semana 34 · Tiempo Ordinario" o "Semana 48"), en lugar de las citas bíblicas largas.
+ */
+export function getDailyWeekLabel(challenge: DailyChallenge): string {
+  const dayText = (challenge.liturgicalDay || '').trim();
+  const litWeekMatch = dayText.match(/(\d+)\s*[.ªº°]*\s*semana(?:\s+del?\s+([^·]+))?/i);
+  if (litWeekMatch) {
+    const num = litWeekMatch[1];
+    const season = litWeekMatch[2]?.trim();
+    return season ? `Semana ${num} · ${season}` : `Semana ${num}`;
+  }
+  const isoWeek = getIsoWeekNumber(challenge.challengeDate);
+  return dayText ? `Semana ${isoWeek} · ${dayText}` : `Semana ${isoWeek}`;
+}
+
 /**
  * Índice determinista basado en la fecha calendario (YYYY-MM-DD) para que el desafío
  * de respaldo cambie automáticamente todos los días y todos los usuarios jueguen

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Capturas Play Store</title>
+<title>Capturas Play Store y App Store</title>
 <link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700;800&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/html-to-image@1.11.11/dist/html-to-image.js"></script>
 <style>
@@ -18,6 +18,7 @@
   .panel p.hint { margin:0 0 14px; color:var(--ink2); font-size:14px; }
   .tabs { display:flex; gap:6px; margin-bottom:14px; }
   .tabs button { flex:1; padding:9px 0; border:1.5px solid var(--line); background:#fff; border-radius:10px; font:700 15px inherit; font-family:inherit; cursor:pointer; color:var(--ink2); }
+  #fmt button { font-size:13px; padding:8px 2px; line-height:1.2; }
   .tabs button.on { border-color:var(--primary); background:#EEF2FD; color:var(--primary); }
   label { display:block; font-size:13px; font-weight:700; color:var(--ink2); margin:12px 0 5px; text-transform:uppercase; letter-spacing:.4px; }
   input[type=text], textarea, select { width:100%; padding:9px 11px; border:1.5px solid var(--line); border-radius:10px; font:16px 'Source Sans 3', sans-serif; color:var(--ink); background:#fff; }
@@ -39,6 +40,8 @@
   .stage { position:relative; width:100%; aspect-ratio:9/16; overflow:hidden; border-radius:10px; outline:3px solid transparent; cursor:pointer; }
   .stage.on { outline-color:var(--primary); }
   .stage .shot { position:absolute; left:0; top:0; transform-origin:0 0; }
+  body.ios .stage { aspect-ratio:1179/2556; }
+  body.ipad .stage { aspect-ratio:3/4; }
 
   /* ---------- Captura 1920x1080 ---------- */
   .shot { width:1080px; height:1920px; overflow:hidden; position:relative; color:#fff; font-family:'Source Sans 3', sans-serif; }
@@ -62,6 +65,24 @@
   /* diseño centrado sin celular: logo, título y personaje grande abajo */
   .shot.solo .char { left:50%; transform:translateX(-50%); height:1240px; bottom:-40px; }
   .shot.solo .rays { left:540px; top:1180px; }
+  /* iOS (1179x2556): se diseña a 1080x2341 y se exporta a 1179x2556. Más alto, así que
+     bajamos un poco el texto y agrandamos el personaje para llenar el espacio. */
+  .shot.ios { height:2341px; }
+  .shot.ios .copy { top:190px; }
+  .shot.ios.solo .char { height:1520px; }
+  .shot.ios.solo .rays { top:1460px; width:2000px; height:2000px; }
+  .shot.ios .phone { top:820px; height:1400px; }
+  .shot.ios .phone .screen { height:1160px; }
+  /* iPad 13" (2064x2752, 3:4): se diseña a 1080x1440 y se exporta ampliado. Más ancho
+     que alto, así que el personaje va más chico y el texto más arriba. */
+  .shot.ipad { height:1440px; }
+  .shot.ipad .copy { top:70px; }
+  .shot.ipad .brand { margin-bottom:28px; }
+  .shot.ipad .sub { margin-top:20px; }
+  .shot.ipad.solo .char { height:900px; bottom:-40px; }
+  .shot.ipad.solo .rays { top:1020px; width:1500px; height:1500px; }
+  .shot.ipad .phone { top:560px; height:900px; }
+  .shot.ipad .phone .screen { height:722px; }
   .shot .phone .screen { width:440px; height:928px; transform:scale(1.1909); transform-origin:0 0; }
   .shot .screen { width:100%; height:100%; border-radius:50px; overflow:hidden; background:var(--bgApp); color:var(--ink); position:relative; }
   .shot .screen > img.custom { width:100%; height:100%; object-fit:cover; display:block; }
@@ -127,7 +148,12 @@
 <div class="app">
   <aside class="panel">
     <h2>Capturas Play Store</h2>
-    <p class="hint">1080×1920 (9:16, vertical). Elegí una captura y editala acá; los cambios se guardan solos.</p>
+    <p class="hint">Android 1080×1920, iPhone 1179×2556 o iPad 2064×2752. Elegí una captura y editala acá; los cambios se guardan solos.</p>
+    <div class="tabs" id="fmt">
+      <button data-f="android">Android 1080×1920</button>
+      <button data-f="ios">iPhone 1179×2556</button>
+      <button data-f="ipad">iPad 2064×2752</button>
+    </div>
     <div class="tabs" id="tabs"></div>
 
     <label for="f-title">Título <span style="text-transform:none;font-weight:600">(usá *texto* para resaltar en dorado)</span></label>
@@ -187,6 +213,9 @@ try { state = JSON.parse(localStorage.getItem(KEY)) || null; } catch (e) { state
 if (!state) { try { const old = JSON.parse(localStorage.getItem('tc-capturas-v1')); if (Array.isArray(old) && old.length === 3) state = old.map((o) => ({ ...o, screen: 'none' })); } catch (e) {} }
 if (!Array.isArray(state) || state.length !== 3) state = JSON.parse(JSON.stringify(DEFAULTS));
 let cur = 0;
+const FMT = { android: { h: 1920, w: 1080, out: [1080, 1920] }, ios: { h: 2341, w: 1080, out: [1179, 2556] }, ipad: { h: 1440, w: 1080, out: [2064, 2752] } };
+let fmt = 'android';
+try { const f0 = localStorage.getItem('tc-capturas-fmt'); if (f0 === 'ios' || f0 === 'ipad') fmt = f0; } catch (e) {}
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} };
 const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const fmtTitle = (s) => esc(s).replace(/\*([^*]+)\*/g, '<em>$1</em>').replace(/\n/g, '<br>');
@@ -244,7 +273,9 @@ const preview = document.getElementById('preview');
 const tabs = document.getElementById('tabs');
 function render() {
   preview.innerHTML = state.map((s, i) => `<div class="frame"><p class="cap">Captura ${i + 1}</p>
-    <div class="stage${i === cur ? ' on' : ''}" data-i="${i}"><div class="shot${(CHARS[s.char] || CHARS.none)[1] ? '' : ' nochar'}${s.screen === 'none' ? ' solo' : ''}" id="shot-${i}">${shotHTML(s)}</div></div></div>`).join('');
+    <div class="stage${i === cur ? ' on' : ''}" data-i="${i}"><div class="shot${(CHARS[s.char] || CHARS.none)[1] ? '' : ' nochar'}${s.screen === 'none' ? ' solo' : ''}${fmt === 'android' ? '' : ' ' + fmt}" id="shot-${i}">${shotHTML(s)}</div></div></div>`).join('');
+  document.body.classList.toggle('ios', fmt === 'ios'); document.body.classList.toggle('ipad', fmt === 'ipad');
+  document.querySelectorAll('#fmt button').forEach((b) => b.classList.toggle('on', b.dataset.f === fmt));
   tabs.innerHTML = state.map((_, i) => `<button class="${i === cur ? 'on' : ''}" data-i="${i}">${i + 1}</button>`).join('');
   fit();
 }
@@ -274,6 +305,7 @@ $('f-file').onchange = (e) => {
   const f = e.target.files[0]; if (!f) return;
   const r = new FileReader(); r.onload = () => upd('img', r.result); r.readAsDataURL(f);
 };
+$('fmt').onclick = (e) => { const f = e.target.dataset.f; if (!f) return; fmt = f; try { localStorage.setItem('tc-capturas-fmt', f); } catch (er) {} render(); };
 tabs.onclick = (e) => { if (e.target.dataset.i) select(+e.target.dataset.i); };
 preview.onclick = (e) => { const st = e.target.closest('.stage'); if (st) select(+st.dataset.i); };
 $('b-reset').onclick = () => { state[cur] = { ...DEFAULTS[cur], img: state[cur].img }; save(); loadForm(); render(); };
@@ -316,9 +348,10 @@ async function exportOne(i) {
   const node = document.getElementById('shot-' + i);
   const prev = node.style.transform; node.style.transform = 'none';
   try {
-    const canvas = await htmlToImage.toCanvas(node, { width: 1080, height: 1920, pixelRatio: 1, backgroundColor: state[i].color, cacheBust: true, fontEmbedCSS: await getFontCSS() });
+    const F = FMT[fmt];
+    const canvas = await htmlToImage.toCanvas(node, { width: F.w, height: F.h, canvasWidth: F.out[0], canvasHeight: F.out[1], pixelRatio: 1, backgroundColor: state[i].color, cacheBust: true, fontEmbedCSS: await getFontCSS() });
     const url = await canvasToRgbPng(canvas);
-    const name = `captura-${i + 1}-1080x1920.png`;
+    const name = `captura-${i + 1}-${F.out[0]}x${F.out[1]}.png`;
     try {
       const r = await fetch('/save?name=' + name, { method: 'POST', body: url });
       if (!r.ok) throw new Error();
@@ -330,7 +363,7 @@ async function exportOne(i) {
   } finally { node.style.transform = prev; }
 }
 $('b-save').onclick = async () => { status('Generando…'); try { status('Captura ' + (cur + 1) + ' ' + await exportOne(cur)); } catch (e) { status('Error: ' + e.message); } };
-$('b-all').onclick = async () => { status('Generando las 3…'); try { for (let i = 0; i < 3; i++) await exportOne(i); status('Las 3 capturas guardadas en branding/play-store/'); } catch (e) { status('Error: ' + e.message); } };
+$('b-all').onclick = async () => { status('Generando las 3…'); try { for (let i = 0; i < 3; i++) await exportOne(i); status('Las 3 capturas (' + FMT[fmt].out.join('×') + ') guardadas en branding/play-store/'); } catch (e) { status('Error: ' + e.message); } };
 
 loadForm(); render();
 document.fonts && document.fonts.ready.then(fit);

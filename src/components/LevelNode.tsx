@@ -13,6 +13,8 @@ import type { Level, LevelProgress } from '@/types/trivia';
 
 interface LevelNodeProps {
   level: Level;
+  displayNumber?: number;
+  unitLabel?: string;
   progress?: LevelProgress;
   isLockedByOrder: boolean;
   isLockedByPremium: boolean;
@@ -28,6 +30,8 @@ const DIFFICULTY_LABELS: Record<1 | 2 | 3, string> = {
 
 export function LevelNode({
   level,
+  displayNumber,
+  unitLabel = 'Nivel',
   progress,
   isLockedByOrder,
   isLockedByPremium,
@@ -35,6 +39,7 @@ export function LevelNode({
   onPress,
 }: LevelNodeProps) {
   const theme = getCategoryTheme(level.topicSlug);
+  const shownNumber = displayNumber ?? level.bookLevelNumber ?? level.levelNumber;
   const completed = Boolean(progress && progress.stars > 0);
   const locked = isLockedByOrder || isLockedByPremium;
 
@@ -42,11 +47,11 @@ export function LevelNode({
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={`Nivel ${level.levelNumber}: ${level.title}. ${
+      accessibilityLabel={`${unitLabel} ${shownNumber}: ${level.title}. ${
         isLockedByPremium
           ? 'Disponible en plan Pro'
           : isLockedByOrder
-            ? 'Completá el nivel anterior para desbloquearlo'
+            ? `Completá el ${unitLabel.toLowerCase()} anterior para desbloquearlo`
             : completed
               ? `Completado con ${progress?.stars ?? 0} de 3 estrellas`
               : 'Disponible para jugar'
@@ -75,14 +80,14 @@ export function LevelNode({
         ) : isLockedByOrder ? (
           <LockIcon size={22} color={LIENZO.color.ink2} weight="regular" />
         ) : (
-          <Text style={[styles.badgeNumber, { color: theme.color }]}>{level.levelNumber}</Text>
+          <Text style={[styles.badgeNumber, { color: theme.color }]}>{shownNumber}</Text>
         )}
       </View>
 
       <View style={styles.body}>
         <View style={styles.metaRow}>
           <Text style={[styles.levelTag, { color: locked ? LIENZO.color.ink2 : theme.color }]}>
-            Nivel {level.levelNumber} · {DIFFICULTY_LABELS[level.difficulty]}
+            {unitLabel} {shownNumber} · {DIFFICULTY_LABELS[level.difficulty]}
           </Text>
           {PAYWALL_ENABLED && level.isPremium ? (
             <View style={styles.proChip}>

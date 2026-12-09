@@ -66,13 +66,16 @@ export async function loadCatalogData(): Promise<CatalogBundle> {
         icon: row.icon as CategoryIconName,
         sortOrder: row.sort_order ?? 0,
         isPremium: Boolean(row.is_premium),
+        isFeatured: slug === 'novenario-caacupe',
       };
     });
 
+    const localLevelBySlug = new Map(LOCAL_LEVELS.map((l) => [l.slug, l]));
     const levelSlugById = new Map<string, string>();
     const levels: Level[] = (levelsRes.data ?? []).map((row) => {
       const topicSlug = topicSlugById.get(row.topic_id) ?? 'nuevo-testamento';
       const slug = row.slug ?? `${topicSlug}-nivel-${row.level_number}`;
+      const localMatch = localLevelBySlug.get(slug);
       levelSlugById.set(row.id, slug);
       return {
         id: row.id,
@@ -86,6 +89,22 @@ export async function loadCatalogData(): Promise<CatalogBundle> {
         difficulty: (row.difficulty ?? 1) as 1 | 2 | 3,
         questionsPerRound: row.questions_per_round ?? 5,
         isPremium: Boolean(row.is_premium),
+        bookGroup:
+          typeof row.book_group === 'string' && row.book_group
+            ? row.book_group
+            : (localMatch?.bookGroup ?? null),
+        bookSlug:
+          typeof row.book_slug === 'string' && row.book_slug
+            ? row.book_slug
+            : (localMatch?.bookSlug ?? null),
+        bookName:
+          typeof row.book_name === 'string' && row.book_name
+            ? row.book_name
+            : (localMatch?.bookName ?? null),
+        bookLevelNumber:
+          typeof row.book_level_number === 'number'
+            ? row.book_level_number
+            : (localMatch?.bookLevelNumber ?? null),
       };
     });
 
@@ -124,16 +143,40 @@ export async function loadCatalogData(): Promise<CatalogBundle> {
         username: row.username.trim().toLowerCase(),
         country: row.country ?? null,
         avatarId: (row.avatar_id as AvatarId) || 'noe',
+        isVerifiedPriest: Boolean(row.is_verified_priest),
         xp: row.xp ?? 0,
         streakCount: row.streak_count ?? 0,
         longestStreak: row.longest_streak ?? undefined,
         createdAt: row.created_at ?? undefined,
       }));
 
+    // Mezclar temas, niveles y preguntas nuevos del catálogo local si aún no se aplicaron en Supabase
+    const remoteTopicSlugs = new Set(topics.map((t) => t.slug));
+    const mergedTopics: Topic[] = [
+      ...topics,
+      ...LOCAL_TOPICS.filter((t) => !remoteTopicSlugs.has(t.slug)),
+    ].sort((a, b) => a.sortOrder - b.sortOrder);
+
+    const remoteLevelSlugs = new Set(levels.map((l) => l.slug));
+    const mergedLevels: Level[] = levels.length
+      ? [
+          ...levels,
+          ...LOCAL_LEVELS.filter((l) => !remoteLevelSlugs.has(l.slug)),
+        ].sort((a, b) => a.globalOrder - b.globalOrder)
+      : LOCAL_LEVELS;
+
+    const remoteQuestionIds = new Set(questions.map((q) => q.id));
+    const mergedQuestions: Question[] = questions.length
+      ? [
+          ...questions,
+          ...LOCAL_QUESTIONS.filter((q) => !remoteQuestionIds.has(q.id)),
+        ]
+      : LOCAL_QUESTIONS;
+
     return {
-      topics,
-      levels: levels.length ? levels : LOCAL_LEVELS,
-      questions: questions.length ? questions : LOCAL_QUESTIONS,
+      topics: mergedTopics,
+      levels: mergedLevels,
+      questions: mergedQuestions,
       banners,
       leaderboard,
       source: 'supabase',
@@ -199,6 +242,7 @@ export async function fetchLeaderboard(): Promise<LeaderboardEntry[] | null> {
         username: row.username.trim().toLowerCase(),
         country: row.country ?? null,
         avatarId: (row.avatar_id as AvatarId) || 'noe',
+        isVerifiedPriest: Boolean(row.is_verified_priest),
         xp: row.xp ?? 0,
         streakCount: row.streak_count ?? 0,
         longestStreak: row.longest_streak ?? undefined,
@@ -225,6 +269,7 @@ export async function fetchPublicProfile(username: string): Promise<PublicProfil
       username: localPeer.username,
       country: localPeer.country ?? null,
       avatarId: localPeer.avatarId ?? 'noe',
+      isVerifiedPriest: Boolean(localPeer.isVerifiedPriest),
       xp: localPeer.xp,
       streakCount: localPeer.streakCount,
       longestStreak: localPeer.longestStreak ?? localPeer.streakCount,
@@ -249,6 +294,7 @@ export async function fetchPublicProfile(username: string): Promise<PublicProfil
       username: row.username || clean,
       country: row.country ?? null,
       avatarId: (row.avatar_id as AvatarId) || 'noe',
+      isVerifiedPriest: Boolean(row.is_verified_priest),
       xp: row.xp ?? 0,
       streakCount: row.streak_count ?? 0,
       longestStreak: row.longest_streak ?? 0,
@@ -365,6 +411,7 @@ export async function fetchRemoteAccountData(userId: string): Promise<RemoteAcco
           lastPlayedDate: row.last_played_date ?? null,
           timerEnabled: Boolean(row.timer_enabled),
           isPremium: Boolean(row.is_premium),
+          isVerifiedPriest: Boolean(row.is_verified_priest),
           country: row.country ?? null,
           avatarId: (row.avatar_id as AvatarId) || undefined,
           language: (row.language as AppLanguage) || undefined,

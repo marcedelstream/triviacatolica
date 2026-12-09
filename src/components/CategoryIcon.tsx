@@ -2,6 +2,7 @@ import {
   BankIcon,
   BookOpenTextIcon,
   ChurchIcon,
+  CompassIcon,
   DropIcon,
   FlowerIcon,
   HandHeartIcon,
@@ -10,6 +11,8 @@ import {
   MusicNotesIcon,
   QuotesIcon,
   ScrollIcon,
+  SparkleIcon,
+  StarIcon,
   SunHorizonIcon,
   UsersThreeIcon,
 } from 'phosphor-react-native';
@@ -24,6 +27,12 @@ interface CategoryIconProps {
 
 export function CategoryIcon({ name, color, size = 26 }: CategoryIconProps) {
   switch (name) {
+    case 'sparkle':
+      return <SparkleIcon size={size} color={color} weight="duotone" />;
+    case 'star':
+      return <StarIcon size={size} color={color} weight="duotone" />;
+    case 'compass':
+      return <CompassIcon size={size} color={color} weight="duotone" />;
     case 'sun-horizon':
       return <SunHorizonIcon size={size} color={color} weight="duotone" />;
     case 'quotes':

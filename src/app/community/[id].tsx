@@ -1,17 +1,22 @@
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import {
   ArrowLeftIcon,
+  ClockIcon,
+  EqualsIcon,
   FlameIcon,
+  LightningIcon,
   LockIcon,
   PaperPlaneRightIcon,
   ShareNetworkIcon,
   SparkleIcon,
+  TrophyIcon,
   UsersThreeIcon,
 } from 'phosphor-react-native';
 import { useCallback, useMemo, useState } from 'react';
 import {
   Platform,
   Pressable,
+  RefreshControl,
   ScrollView,
   Share,
   StyleSheet,
@@ -21,9 +26,11 @@ import {
 } from 'react-native';
 
 import { ScreenFrame } from '@/components/ScreenFrame';
+import { PAYWALL_ENABLED } from '@/constants/features';
 import { LIENZO } from '@/constants/theme';
 import { COMMUNITY_EMOJIS } from '@/services/communityService';
 import { useGameStore } from '@/store/useGameStore';
+import type { VersusMatch } from '@/types/trivia';
 
 const QUICK_SHARE_QUIZZES = [
   { slug: 'desafio-del-dia', title: 'Desafío del Día' },
@@ -41,14 +48,19 @@ export default function CommunityRoomScreen() {
   const profile = useGameStore((s) => s.profile);
   const communities = useGameStore((s) => s.communities);
   const communityPostsByRoom = useGameStore((s) => s.communityPostsByRoom);
+  const versusMatches = useGameStore((s) => s.versusMatches);
   const loadCommunityPosts = useGameStore((s) => s.loadCommunityPosts);
   const publishCommunityPost = useGameStore((s) => s.publishCommunityPost);
   const toggleCommunityReaction = useGameStore((s) => s.toggleCommunityReaction);
+  const canStartVersus = useGameStore((s) => s.canStartVersus);
+  const refreshHearts = useGameStore((s) => s.refreshHearts);
+  const refillHeartsNow = useGameStore((s) => s.refillHeartsNow);
 
   const [draft, setDraft] = useState('');
   const [selectedQuiz, setSelectedQuiz] = useState<{ slug: string; title: string } | null>(null);
   const [showQuizPicker, setShowQuizPicker] = useState(false);
   const [sending, setSending] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [copiedInvite, setCopiedInvite] = useState(false);
 
   const room = useMemo(() => communities.find((c) => c.id === id) ?? null, [communities, id]);
@@ -56,6 +68,13 @@ export default function CommunityRoomScreen() {
     () => (id ? communityPostsByRoom[id] ?? [] : []),
     [communityPostsByRoom, id]
   );
+  const versusById = useMemo(() => {
+    const map = new Map<string, VersusMatch>();
+    for (const m of versusMatches) {
+      map.set(m.id, m);
+    }
+    return map;
+  }, [versusMatches]);
 
   useFocusEffect(
     useCallback(() => {
@@ -63,7 +82,15 @@ export default function CommunityRoomScreen() {
     }, [id, loadCommunityPosts])
   );
 
+  const handleRefresh = async () => {
+    if (!id) return;
+    setRefreshing(true);
+    await loadCommunityPosts(id);
+    setRefreshing(false);
+  };
+
   const isOwner = Boolean(room && room.ownerId && room.ownerId === profile.id);
+  const selfUsernameLower = profile.username?.trim().toLowerCase() ?? '';
 
   const handleSafeBack = () => {
     if (router.canGoBack()) {
@@ -89,6 +116,62 @@ export default function CommunityRoomScreen() {
       }
     }
     await Share.share({ message: msg });
+  };
+
+  const ensureCanPlayRoomChallenge = (nextSlug: string, enforceDailyQuota: boolean): boolean => {
+    if (profile.isAnonymous) {
+      router.push({
+        pathname: '/auth-modal',
+        params: { nextLevelId: nextSlug },
+      });
+      return false;
+    }
+
+    if (enforceDailyQuota) {
+      const gate = canStartVersus();
+      if (gate === 'guest_limit') {
+        router.push({
+          pathname: '/auth-modal',
+          params: { reason: 'guest_limit', nextLevelId: nextSlug },
+        });
+        return false;
+      }
+      if (gate === 'daily_limit') {
+        router.push('/paywall?reason=daily_limit');
+        return false;
+      }
+    }
+
+    refreshHearts();
+    const current = useGameStore.getState().profile;
+    if (!current.isPremium && current.hearts <= 0) {
+      if (PAYWALL_ENABLED) {
+        router.push('/paywall?reason=hearts');
+        return false;
+      }
+      refillHeartsNow();
+    }
+    return true;
+  };
+
+  const handleStartRoomChallenge = () => {
+    if (!room) return;
+    const targetSlug = `versus-community-${room.id}`;
+    if (!ensureCanPlayRoomChallenge(targetSlug, true)) return;
+    router.push({
+      pathname: '/play/[levelId]',
+      params: { levelId: targetSlug, communityId: room.id },
+    });
+  };
+
+  const handleAcceptRoomChallenge = (match: VersusMatch) => {
+    if (!room) return;
+    const targetSlug = `versus-match-${match.id}`;
+    if (!ensureCanPlayRoomChallenge(targetSlug, false)) return;
+    router.push({
+      pathname: '/play/[levelId]',
+      params: { levelId: targetSlug, communityId: room.id },
+    });
   };
 
   const handlePublish = async () => {
@@ -169,6 +252,14 @@ export default function CommunityRoomScreen() {
         style={styles.scroll}
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => void handleRefresh()}
+            tintColor={LIENZO.color.primary}
+            colors={[LIENZO.color.primary]}
+          />
+        }
       >
         {/* Tarjeta de Racha Grupal */}
         <View style={styles.streakBanner}>
@@ -191,91 +282,272 @@ export default function CommunityRoomScreen() {
           )}
         </View>
 
+        {/* Acción para lanzar un desafío abierto a cualquier miembro de la sala */}
+        <View style={styles.challengeCtaCard}>
+          <View style={styles.challengeCtaIcon}>
+            <LightningIcon size={22} color={LIENZO.color.primaryInk} weight="duotone" />
+          </View>
+          <View style={styles.challengeCtaBody}>
+            <Text style={styles.challengeCtaTitle}>Desafiar a la sala</Text>
+            <Text style={styles.challengeCtaSub}>
+              Jugá 5 preguntas; cualquier miembro puede aceptar y todos ven el resultado.
+            </Text>
+          </View>
+          <Pressable
+            onPress={handleStartRoomChallenge}
+            accessibilityRole="button"
+            accessibilityLabel="Lanzar desafío abierto en esta sala"
+            style={({ pressed }) => [styles.challengeCtaBtn, pressed && styles.pressed]}
+          >
+            <Text style={styles.challengeCtaBtnText}>Desafiar</Text>
+          </Pressable>
+        </View>
+
         {/* Feed del foro / canal */}
         {posts.length === 0 ? (
           <View style={styles.emptyFeed}>
             <Text style={styles.emptyTitle}>
               {isOwner
-                ? 'Publicá el primer mensaje o quiz en tu sala'
-                : `Todavía no hay publicaciones de @${room.ownerUsername}`}
+                ? 'Publicá el primer mensaje, quiz o desafío en tu sala'
+                : `Todavía no hay publicaciones en ${room.name}`}
             </Text>
             <Text style={styles.emptySub}>
-              Los miembros pueden jugar los quizzes compartidos y reaccionar con emojis tipo
-              WhatsApp.
+              Podés lanzar un desafío abierto con el botón de arriba para que cualquier miembro lo
+              acepte.
             </Text>
           </View>
         ) : (
           <View style={styles.feed}>
-            {posts.map((post) => (
-              <View key={post.id} style={styles.postCard}>
-                <View style={styles.postHeader}>
-                  <Text style={styles.postAuthor}>{post.authorName}</Text>
-                  <Text style={styles.postHandle}>@{post.authorUsername}</Text>
-                </View>
+            {posts.map((post) => {
+              const match =
+                post.versusMatch ??
+                (post.versusMatchId ? versusById.get(post.versusMatchId) ?? null : null);
+              const isChallenger = Boolean(
+                match &&
+                  (match.challengerId === profile.id ||
+                    (selfUsernameLower &&
+                      match.challengerUsername.toLowerCase() === selfUsernameLower))
+              );
 
-                <Text style={styles.postBody}>{post.body}</Text>
+              return (
+                <View key={post.id} style={styles.postCard}>
+                  <View style={styles.postHeader}>
+                    <Text style={styles.postAuthor}>{post.authorName}</Text>
+                    <Text style={styles.postHandle}>@{post.authorUsername}</Text>
+                  </View>
 
-                {post.postType === 'quiz' && post.quizSlug ? (
-                  <Pressable
-                    onPress={() =>
-                      router.push({
-                        pathname: '/play/[levelId]',
-                        params: { levelId: post.quizSlug! },
-                      })
-                    }
-                    accessibilityRole="button"
-                    style={({ pressed }) => [styles.quizAttach, pressed && styles.pressed]}
-                  >
-                    <SparkleIcon size={18} color={LIENZO.color.primaryInk} weight="duotone" />
-                    <View style={styles.quizAttachBody}>
-                      <Text style={styles.quizAttachTag}>Quiz compartido</Text>
-                      <Text style={styles.quizAttachTitle} numberOfLines={1}>
-                        {post.quizTitle || post.quizSlug}
-                      </Text>
-                    </View>
-                    <Text style={styles.quizAttachCta}>Jugar</Text>
-                  </Pressable>
-                ) : null}
+                  <Text style={styles.postBody}>{post.body}</Text>
 
-                {/* Reacciones tipo WhatsApp */}
-                <View style={styles.reactionsRow}>
-                  {COMMUNITY_EMOJIS.map((emoji) => {
-                    const count = post.reactionCounts[emoji] ?? 0;
-                    const active = post.myReactions.includes(emoji);
-                    return (
-                      <Pressable
-                        key={emoji}
-                        onPress={() => toggleCommunityReaction(room.id, post.id, emoji)}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Reaccionar con ${emoji}, ${count} reacciones`}
-                        style={({ pressed }) => [
-                          styles.reactChip,
-                          active && styles.reactChipActive,
-                          pressed && styles.pressed,
-                        ]}
-                      >
-                        <Text style={styles.reactEmoji}>{emoji}</Text>
-                        {count > 0 ? (
-                          <Text
+                  {post.postType === 'quiz' && post.quizSlug ? (
+                    <Pressable
+                      onPress={() =>
+                        router.push({
+                          pathname: '/play/[levelId]',
+                          params: { levelId: post.quizSlug! },
+                        })
+                      }
+                      accessibilityRole="button"
+                      style={({ pressed }) => [styles.quizAttach, pressed && styles.pressed]}
+                    >
+                      <SparkleIcon size={18} color={LIENZO.color.primaryInk} weight="duotone" />
+                      <View style={styles.quizAttachBody}>
+                        <Text style={styles.quizAttachTag}>Quiz compartido</Text>
+                        <Text style={styles.quizAttachTitle} numberOfLines={1}>
+                          {post.quizTitle || post.quizSlug}
+                        </Text>
+                      </View>
+                      <Text style={styles.quizAttachCta}>Jugar</Text>
+                    </Pressable>
+                  ) : null}
+
+                  {post.postType === 'versus' && match ? (
+                    match.status === 'completed' ? (
+                      <View style={styles.versusResultBox}>
+                        <View style={styles.versusTopRow}>
+                          <View
                             style={[
-                              styles.reactCount,
-                              active && { color: LIENZO.color.primaryInk },
+                              styles.versusStatusPill,
+                              match.winner === 'tie'
+                                ? styles.versusPillTie
+                                : styles.versusPillDone,
                             ]}
                           >
-                            {count}
+                            {match.winner === 'tie' ? (
+                              <EqualsIcon size={14} color={LIENZO.color.goldInk} weight="bold" />
+                            ) : (
+                              <TrophyIcon
+                                size={14}
+                                color={LIENZO.color.successInk}
+                                weight="duotone"
+                              />
+                            )}
+                            <Text
+                              style={[
+                                styles.versusStatusText,
+                                match.winner === 'tie'
+                                  ? { color: LIENZO.color.goldInk }
+                                  : { color: LIENZO.color.successInk },
+                              ]}
+                            >
+                              {match.winner === 'tie'
+                                ? 'Empate en la sala'
+                                : match.winner === 'challenger'
+                                  ? `Ganó @${match.challengerUsername}`
+                                  : `Ganó @${match.opponentUsername}`}
+                            </Text>
+                          </View>
+                          <Text style={styles.versusRoundTag}>
+                            {match.totalQuestions} preguntas
                           </Text>
-                        ) : null}
-                      </Pressable>
-                    );
-                  })}
+                        </View>
+
+                        <View style={styles.scoreboardRow}>
+                          <View style={styles.scoreboardSide}>
+                            <Text
+                              style={[
+                                styles.scoreboardHandle,
+                                match.winner === 'challenger' && styles.scoreboardHandleWinner,
+                              ]}
+                              numberOfLines={1}
+                            >
+                              @{match.challengerUsername}
+                            </Text>
+                            <Text style={styles.scoreboardRole}>Retador</Text>
+                          </View>
+
+                          <View style={styles.scoreboardCenter}>
+                            <Text
+                              style={[
+                                styles.scoreboardScore,
+                                match.winner === 'challenger' && styles.scoreboardScoreWinner,
+                              ]}
+                            >
+                              {match.challengerScore}
+                            </Text>
+                            <Text style={styles.scoreboardDash}>–</Text>
+                            <Text
+                              style={[
+                                styles.scoreboardScore,
+                                match.winner === 'opponent' && styles.scoreboardScoreWinner,
+                              ]}
+                            >
+                              {match.opponentScore ?? 0}
+                            </Text>
+                          </View>
+
+                          <View style={[styles.scoreboardSide, styles.scoreboardSideRight]}>
+                            <Text
+                              style={[
+                                styles.scoreboardHandle,
+                                styles.scoreboardRightText,
+                                match.winner === 'opponent' && styles.scoreboardHandleWinner,
+                              ]}
+                              numberOfLines={1}
+                            >
+                              @{match.opponentUsername}
+                            </Text>
+                            <Text style={[styles.scoreboardRole, styles.scoreboardRightText]}>
+                              Aceptó
+                            </Text>
+                          </View>
+                        </View>
+                      </View>
+                    ) : (
+                      <View style={styles.versusOpenBox}>
+                        <View style={styles.versusTopRow}>
+                          <View style={styles.versusPillOpen}>
+                            <LightningIcon
+                              size={14}
+                              color={LIENZO.color.primaryInk}
+                              weight="duotone"
+                            />
+                            <Text
+                              style={[styles.versusStatusText, { color: LIENZO.color.primaryInk }]}
+                            >
+                              Desafío abierto
+                            </Text>
+                          </View>
+                          <Text style={styles.versusRoundTag}>
+                            {match.totalQuestions} preguntas
+                          </Text>
+                        </View>
+
+                        {isChallenger ? (
+                          <View style={styles.versusWaitingRow}>
+                            <ClockIcon size={16} color={LIENZO.color.ink2} weight="regular" />
+                            <Text style={styles.versusWaitingText}>
+                              Tu puntaje: {match.challengerScore}/{match.totalQuestions} · Esperando
+                              que un miembro acepte
+                            </Text>
+                          </View>
+                        ) : (
+                          <View style={styles.versusAcceptRow}>
+                            <Text style={styles.versusAcceptHint}>
+                              Respondé las mismas {match.totalQuestions} preguntas para definir el
+                              duelo.
+                            </Text>
+                            <Pressable
+                              onPress={() => handleAcceptRoomChallenge(match)}
+                              accessibilityRole="button"
+                              accessibilityLabel={`Aceptar desafío de @${match.challengerUsername}`}
+                              style={({ pressed }) => [
+                                styles.acceptBtn,
+                                pressed && styles.pressed,
+                              ]}
+                            >
+                              <LightningIcon
+                                size={16}
+                                color={LIENZO.color.onPrimary}
+                                weight="duotone"
+                              />
+                              <Text style={styles.acceptBtnText}>Aceptar desafío</Text>
+                            </Pressable>
+                          </View>
+                        )}
+                      </View>
+                    )
+                  ) : null}
+
+                  {/* Reacciones tipo WhatsApp */}
+                  <View style={styles.reactionsRow}>
+                    {COMMUNITY_EMOJIS.map((emoji) => {
+                      const count = post.reactionCounts[emoji] ?? 0;
+                      const active = post.myReactions.includes(emoji);
+                      return (
+                        <Pressable
+                          key={emoji}
+                          onPress={() => toggleCommunityReaction(room.id, post.id, emoji)}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Reaccionar con ${emoji}, ${count} reacciones`}
+                          style={({ pressed }) => [
+                            styles.reactChip,
+                            active && styles.reactChipActive,
+                            pressed && styles.pressed,
+                          ]}
+                        >
+                          <Text style={styles.reactEmoji}>{emoji}</Text>
+                          {count > 0 ? (
+                            <Text
+                              style={[
+                                styles.reactCount,
+                                active && { color: LIENZO.color.primaryInk },
+                              ]}
+                            >
+                              {count}
+                            </Text>
+                          ) : null}
+                        </Pressable>
+                      );
+                    })}
+                  </View>
                 </View>
-              </View>
-            ))}
+              );
+            })}
           </View>
         )}
       </ScrollView>
 
-      {/* Pie: solo el creador Pro puede escribir o compartir quizzes; los miembros reaccionan */}
+      {/* Pie: el creador escribe avisos/quizzes; cualquier miembro puede desafiar y reaccionar */}
       {isOwner ? (
         <View style={styles.composerWrap}>
           {showQuizPicker ? (
@@ -356,7 +628,8 @@ export default function CommunityRoomScreen() {
       ) : (
         <View style={styles.readOnlyBar}>
           <Text style={styles.readOnlyText}>
-            Solo @{room.ownerUsername} puede publicar · Tocá un emoji para reaccionar
+            Solo @{room.ownerUsername} publica avisos · Vos podés lanzar desafíos y reaccionar con
+            emojis
           </Text>
         </View>
       )}
@@ -392,8 +665,8 @@ const styles = StyleSheet.create({
     color: LIENZO.color.ink,
   },
   topMeta: {
-    fontSize: 12,
-    lineHeight: 15,
+    fontSize: 13,
+    lineHeight: 16,
     fontFamily: LIENZO.font.regular,
     color: LIENZO.color.ink2,
   },
@@ -407,11 +680,11 @@ const styles = StyleSheet.create({
     backgroundColor: LIENZO.color.primarySoft,
     borderRadius: LIENZO.radius.chip,
     paddingHorizontal: 10,
-    paddingVertical: 6,
+    paddingVertical: 7,
   },
   inviteBtnText: {
-    fontSize: 12,
-    lineHeight: 15,
+    fontSize: 13,
+    lineHeight: 16,
     fontFamily: LIENZO.font.bold,
     color: LIENZO.color.primaryInk,
   },
@@ -451,6 +724,48 @@ const styles = StyleSheet.create({
   streakSub: {
     ...LIENZO.type.caption,
     color: LIENZO.color.ink2,
+  },
+  challengeCtaCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    borderWidth: LIENZO.borderWidth.card,
+    borderColor: LIENZO.color.line,
+    borderRadius: LIENZO.radius.card,
+    backgroundColor: LIENZO.color.bg,
+    padding: 14,
+  },
+  challengeCtaIcon: {
+    width: 42,
+    height: 42,
+    borderRadius: 12,
+    backgroundColor: LIENZO.color.primarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  challengeCtaBody: {
+    flex: 1,
+    gap: 2,
+  },
+  challengeCtaTitle: {
+    ...LIENZO.type.smallBold,
+    color: LIENZO.color.ink,
+  },
+  challengeCtaSub: {
+    ...LIENZO.type.caption,
+    color: LIENZO.color.ink2,
+  },
+  challengeCtaBtn: {
+    minHeight: 42,
+    paddingHorizontal: 14,
+    borderRadius: LIENZO.radius.icon,
+    backgroundColor: LIENZO.color.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  challengeCtaBtnText: {
+    ...LIENZO.type.captionBold,
+    color: LIENZO.color.onPrimary,
   },
   feed: {
     gap: 12,
@@ -493,8 +808,8 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   quizAttachTag: {
-    fontSize: 12,
-    lineHeight: 15,
+    fontSize: 13,
+    lineHeight: 16,
     fontFamily: LIENZO.font.bold,
     color: LIENZO.color.primaryInk,
   },
@@ -511,6 +826,142 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
     overflow: 'hidden',
   },
+  versusOpenBox: {
+    backgroundColor: LIENZO.color.primarySoft,
+    borderRadius: LIENZO.radius.icon,
+    padding: 12,
+    gap: 10,
+  },
+  versusResultBox: {
+    backgroundColor: LIENZO.color.track,
+    borderRadius: LIENZO.radius.icon,
+    padding: 12,
+    gap: 10,
+  },
+  versusTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  versusStatusPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    borderRadius: LIENZO.radius.chip,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  versusPillOpen: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: LIENZO.color.bg,
+    borderRadius: LIENZO.radius.chip,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  versusPillDone: {
+    backgroundColor: LIENZO.color.successSoft,
+  },
+  versusPillTie: {
+    backgroundColor: LIENZO.color.goldSoft,
+  },
+  versusStatusText: {
+    ...LIENZO.type.captionBold,
+  },
+  versusRoundTag: {
+    ...LIENZO.type.caption,
+    color: LIENZO.color.ink2,
+  },
+  versusWaitingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  versusWaitingText: {
+    ...LIENZO.type.caption,
+    color: LIENZO.color.ink2,
+    flex: 1,
+  },
+  versusAcceptRow: {
+    gap: 10,
+  },
+  versusAcceptHint: {
+    ...LIENZO.type.caption,
+    color: LIENZO.color.primaryInk,
+  },
+  acceptBtn: {
+    minHeight: 46,
+    borderRadius: LIENZO.radius.icon,
+    backgroundColor: LIENZO.color.primary,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingHorizontal: 16,
+  },
+  acceptBtnText: {
+    ...LIENZO.type.smallBold,
+    color: LIENZO.color.onPrimary,
+  },
+  scoreboardRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: LIENZO.color.bg,
+    borderRadius: LIENZO.radius.icon,
+    borderWidth: LIENZO.borderWidth.hairline,
+    borderColor: LIENZO.color.line,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    gap: 8,
+  },
+  scoreboardSide: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
+  },
+  scoreboardSideRight: {
+    alignItems: 'flex-end',
+  },
+  scoreboardHandle: {
+    ...LIENZO.type.captionBold,
+    color: LIENZO.color.ink,
+  },
+  scoreboardHandleWinner: {
+    color: LIENZO.color.successInk,
+  },
+  scoreboardRole: {
+    fontSize: 13,
+    lineHeight: 16,
+    fontFamily: LIENZO.font.regular,
+    color: LIENZO.color.ink2,
+  },
+  scoreboardRightText: {
+    textAlign: 'right',
+  },
+  scoreboardCenter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 6,
+  },
+  scoreboardScore: {
+    fontSize: 22,
+    lineHeight: 26,
+    fontFamily: LIENZO.font.bold,
+    color: LIENZO.color.ink2,
+  },
+  scoreboardScoreWinner: {
+    color: LIENZO.color.successInk,
+  },
+  scoreboardDash: {
+    fontSize: 18,
+    lineHeight: 22,
+    fontFamily: LIENZO.font.bold,
+    color: LIENZO.color.ink2,
+  },
   reactionsRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -520,7 +971,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    minHeight: 34,
+    minHeight: 36,
     paddingHorizontal: 10,
     borderRadius: LIENZO.radius.chip,
     borderWidth: LIENZO.borderWidth.hairline,
@@ -601,8 +1052,8 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   attachBtn: {
-    width: 44,
-    height: 44,
+    width: 48,
+    height: 48,
     borderRadius: LIENZO.radius.icon,
     borderWidth: LIENZO.borderWidth.card,
     borderColor: LIENZO.color.line,
@@ -615,7 +1066,7 @@ const styles = StyleSheet.create({
   },
   composerInput: {
     flex: 1,
-    minHeight: 44,
+    minHeight: 48,
     borderWidth: LIENZO.borderWidth.card,
     borderColor: LIENZO.color.line,
     borderRadius: LIENZO.radius.icon,
@@ -625,8 +1076,8 @@ const styles = StyleSheet.create({
     color: LIENZO.color.ink,
   },
   sendBtn: {
-    width: 44,
-    height: 44,
+    width: 48,
+    height: 48,
     borderRadius: LIENZO.radius.icon,
     backgroundColor: LIENZO.color.primary,
     alignItems: 'center',

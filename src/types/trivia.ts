@@ -10,6 +10,7 @@ export interface Topic {
   icon: CategoryIconName;
   sortOrder: number;
   isPremium: boolean;
+  isFeatured?: boolean;
 }
 
 export interface Level {
@@ -24,6 +25,10 @@ export interface Level {
   difficulty: 1 | 2 | 3;
   questionsPerRound: number;
   isPremium: boolean;
+  bookGroup?: string | null;
+  bookSlug?: string | null;
+  bookName?: string | null;
+  bookLevelNumber?: number | null;
 }
 
 export interface Question {
@@ -80,6 +85,7 @@ export interface UserProfile {
   heartsUpdatedAt: string; // ISO
   gamesPlayedGuest: number;
   isPremium: boolean;
+  isVerifiedPriest?: boolean;
   timerEnabled: boolean;
   soundEnabled: boolean;
   country?: string | null; // ISO-2 ej. 'PY', 'AR', 'MX'
@@ -103,6 +109,7 @@ export interface LeaderboardEntry {
   username?: string;
   country?: string | null;
   avatarId?: AvatarId;
+  isVerifiedPriest?: boolean;
   xp: number;
   streakCount: number;
   longestStreak?: number;
@@ -116,6 +123,7 @@ export interface PublicProfile {
   username: string;
   country?: string | null;
   avatarId?: AvatarId;
+  isVerifiedPriest?: boolean;
   xp: number;
   streakCount: number;
   longestStreak: number;
@@ -153,6 +161,8 @@ export interface VersusMatch {
   opponentId?: string | null;
   opponentUsername: string;
   opponentName: string;
+  communityId?: string | null;
+  isOpenChallenge?: boolean;
   questionIds: string[];
   totalQuestions: number;
   challengerScore: number;
@@ -186,10 +196,12 @@ export interface CommunityPost {
   authorId: string | null;
   authorUsername: string;
   authorName: string;
-  postType: 'message' | 'quiz';
+  postType: 'message' | 'quiz' | 'versus';
   body: string;
   quizSlug?: string | null;
   quizTitle?: string | null;
+  versusMatchId?: string | null;
+  versusMatch?: VersusMatch | null;
   createdAt: string;
   reactionCounts: Record<CommunityReactionEmoji, number>;
   myReactions: CommunityReactionEmoji[];

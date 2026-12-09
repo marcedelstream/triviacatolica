@@ -22,6 +22,7 @@ export function CategoryCard({
   onPress,
 }: CategoryCardProps) {
   const theme = getCategoryTheme(topic.slug);
+  const isFeatured = Boolean(topic.isFeatured || topic.slug === 'novenario-caacupe');
   const safeTotal = Math.max(totalCount, 1);
   const pct = Math.min(100, Math.round((completedCount / safeTotal) * 100));
   const isNew = completedCount === 0;
@@ -36,6 +37,7 @@ export function CategoryCard({
       style={({ pressed }) => [
         styles.card,
         compact && styles.cardCompact,
+        isFeatured && styles.cardFeatured,
         pressed && styles.pressed,
       ]}
     >
@@ -43,7 +45,7 @@ export function CategoryCard({
         style={[
           styles.iconBox,
           compact && styles.iconBoxCompact,
-          { backgroundColor: theme.soft },
+          { backgroundColor: isFeatured ? LIENZO.color.bg : theme.soft },
         ]}
       >
         <CategoryIcon
@@ -70,7 +72,11 @@ export function CategoryCard({
         </View>
       </View>
 
-      {isNew ? (
+      {isFeatured && isNew ? (
+        <View style={[styles.specialPill, { backgroundColor: theme.color }]}>
+          <Text style={styles.specialPillText}>Especial</Text>
+        </View>
+      ) : isNew ? (
         <Text style={[styles.newLabel, { color: theme.color }]}>Nuevo</Text>
       ) : (
         <Text style={styles.count}>
@@ -102,6 +108,22 @@ const styles = StyleSheet.create({
     marginTop: 6,
     borderRadius: 14,
     minHeight: 52,
+  },
+  cardFeatured: {
+    backgroundColor: '#F0F9FF',
+    borderColor: '#7DD3FC',
+  },
+  specialPill: {
+    borderRadius: LIENZO.radius.chip,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    flexShrink: 0,
+  },
+  specialPillText: {
+    fontSize: 13,
+    lineHeight: 16,
+    fontFamily: LIENZO.font.bold,
+    color: LIENZO.color.onPrimary,
   },
   pressed: {
     backgroundColor: LIENZO.color.track,

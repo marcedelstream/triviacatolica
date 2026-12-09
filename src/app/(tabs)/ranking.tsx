@@ -5,6 +5,7 @@ import {
   FlameIcon,
   GlobeHemisphereWestIcon,
   MedalIcon,
+  SealCheckIcon,
   TrophyIcon,
   UserPlusIcon,
 } from 'phosphor-react-native';
@@ -64,6 +65,7 @@ export default function RankingScreen() {
         username: normalizedSelfUser,
         country: profile.country ?? null,
         avatarId: profile.avatarId ?? 'noe',
+        isVerifiedPriest: Boolean(profile.isVerifiedPriest),
         xp: profile.xp,
         streakCount: profile.streakCount,
         longestStreak: profile.longestStreak,
@@ -98,6 +100,7 @@ export default function RankingScreen() {
     profile.createdAt,
     profile.displayName,
     profile.id,
+    profile.isVerifiedPriest,
     profile.longestStreak,
     profile.streakCount,
     profile.username,
@@ -269,8 +272,8 @@ export default function RankingScreen() {
             <View style={styles.inviteBody}>
               <Text style={styles.inviteTitle}>Entrá al ranking con tu cuenta</Text>
               <Text style={styles.inviteText}>
-                Iniciá sesión con correo, Google o Apple para reservar tu @usuario y conservar tu
-                racha.
+                Creá tu cuenta o iniciá sesión con tu correo para reservar tu @usuario y conservar
+                tu racha.
               </Text>
             </View>
             <CaretRightIcon size={20} color={LIENZO.color.ink2} weight="regular" />
@@ -362,6 +365,16 @@ export default function RankingScreen() {
                       >
                         {entry.displayName}
                       </Text>
+                      {entry.isVerifiedPriest ? (
+                        <View style={styles.priestChip}>
+                          <SealCheckIcon
+                            size={13}
+                            color={LIENZO.category.liturgia.color}
+                            weight="fill"
+                          />
+                          <Text style={styles.priestChipText}>Sacerdote</Text>
+                        </View>
+                      ) : null}
                       {entry.isCurrentUser ? (
                         <View style={styles.youChip}>
                           <Text style={styles.youChipText}>Vos</Text>
@@ -649,6 +662,21 @@ const styles = StyleSheet.create({
     lineHeight: 16,
     fontFamily: LIENZO.font.bold,
     color: LIENZO.color.onPrimary,
+  },
+  priestChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    backgroundColor: LIENZO.category.liturgia.soft,
+    borderRadius: LIENZO.radius.chip,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+  },
+  priestChipText: {
+    fontSize: 12,
+    lineHeight: 15,
+    fontFamily: LIENZO.font.bold,
+    color: LIENZO.category.liturgia.color,
   },
   streakInline: {
     flexDirection: 'row',

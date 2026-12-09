@@ -5,6 +5,24 @@ import { MOVEMENTS_AND_HISTORY_QUESTIONS } from '@/data/questions/part4Movements
 import { DAILY_LIFE_QUESTIONS } from '@/data/questions/part5DailyLife';
 import { FILL_BLANK_QUESTIONS } from '@/data/questions/part6FillBlank';
 import { CATHOLIC_SONGS_QUESTIONS } from '@/data/questions/part7CatholicSongs';
+import { PENTATEUCH_LEVELS, PENTATEUCH_QUESTIONS } from '@/data/questions/part8Pentateuch';
+import {
+  CAACUPE_LEVELS,
+  CAACUPE_QUESTIONS,
+  CAACUPE_TOPIC,
+} from '@/data/questions/part9CaacupeNovenario';
+import {
+  INTRO_LEVELS,
+  INTRO_QUESTIONS,
+  INTRO_TOPIC,
+  NACIMIENTO_LEVELS,
+  NACIMIENTO_QUESTIONS,
+  NACIMIENTO_TOPIC,
+} from '@/data/questions/part10JesusBirthAndIntro';
+import {
+  SAINT_PROFILE_LEVELS,
+  SAINT_PROFILE_QUESTIONS,
+} from '@/data/questions/part11SaintProfiles';
 import type { BannerItem, LeaderboardEntry, Level, Question, Topic } from '@/types/trivia';
 
 export const MAX_HEARTS = 3;
@@ -12,6 +30,9 @@ export const HEART_RECHARGE_MINUTES = 30;
 export const GUEST_SOFT_LIMIT_GAMES = 2;
 
 export const LOCAL_TOPICS: Topic[] = [
+  CAACUPE_TOPIC,
+  NACIMIENTO_TOPIC,
+  INTRO_TOPIC,
   {
     id: '11111111-1111-4111-8111-111111111109',
     slug: 'vida-diaria',
@@ -720,13 +741,31 @@ export const LOCAL_LEVELS: Level[] = [
     questionsPerRound: 5,
     isPremium: false,
   },
+
+  // Antiguo Testamento desglosado por libros: Pentateuco (5 libros × 3 niveles = 15)
+  ...PENTATEUCH_LEVELS,
+
+  // Novenario de la Virgen de Caacupé (9 días)
+  ...CAACUPE_LEVELS,
+
+  // Nacimiento de Jesús (3) e Introducción al Catolicismo (3)
+  ...NACIMIENTO_LEVELS,
+  ...INTRO_LEVELS,
+
+  // Perfiles de Santos destacados (San José, San Pedro, San Pablo × 3 = 9)
+  ...SAINT_PROFILE_LEVELS,
 ];
 
 export const LOCAL_QUESTIONS: Question[] = [
+  ...CAACUPE_QUESTIONS,
+  ...NACIMIENTO_QUESTIONS,
+  ...INTRO_QUESTIONS,
+  ...SAINT_PROFILE_QUESTIONS,
   ...DAILY_LIFE_QUESTIONS,
   ...FILL_BLANK_QUESTIONS,
   ...CATHOLIC_SONGS_QUESTIONS,
   ...BIBLE_QUESTIONS,
+  ...PENTATEUCH_QUESTIONS,
   ...SAINTS_AND_MARY_QUESTIONS,
   ...SACRAMENTS_AND_LITURGY_QUESTIONS,
   ...MOVEMENTS_AND_HISTORY_QUESTIONS,
@@ -761,7 +800,7 @@ export const LOCAL_BANNERS: BannerItem[] = [
 
 export const LOCAL_LEADERBOARD_PEERS: LeaderboardEntry[] = [
   { id: 'peer-1', displayName: 'Marta G.', username: 'marta_g', country: 'PY', avatarId: 'san-jose', xp: 640, streakCount: 12, longestStreak: 15, createdAt: '2026-10-12T12:00:00.000Z' },
-  { id: 'peer-2', displayName: 'Padre Tomás', username: 'p_tomas', country: 'AR', avatarId: 'rey-david', xp: 520, streakCount: 9, longestStreak: 11, createdAt: '2026-10-18T12:00:00.000Z' },
+  { id: 'peer-2', displayName: 'Padre Tomás', username: 'p_tomas', country: 'AR', avatarId: 'rey-david', isVerifiedPriest: true, xp: 520, streakCount: 9, longestStreak: 11, createdAt: '2026-10-18T12:00:00.000Z' },
   { id: 'peer-3', displayName: 'Lucía R.', username: 'lucia_r', country: 'MX', avatarId: 'rey-david', xp: 410, streakCount: 7, longestStreak: 8, createdAt: '2026-10-25T12:00:00.000Z' },
   { id: 'peer-4', displayName: 'Carlos M.', username: 'carlos_m', country: 'ES', avatarId: 'moises', xp: 290, streakCount: 5, longestStreak: 6, createdAt: '2026-11-02T12:00:00.000Z' },
   { id: 'peer-5', displayName: 'Sofía P.', username: 'sofia_p', country: 'CO', avatarId: 'moises', xp: 180, streakCount: 4, longestStreak: 4, createdAt: '2026-11-10T12:00:00.000Z' },

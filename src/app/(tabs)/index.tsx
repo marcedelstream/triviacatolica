@@ -1,4 +1,4 @@
-import { useRouter } from 'expo-router';
+import { type Href, useRouter } from 'expo-router';
 import {
   ArrowCounterClockwiseIcon,
   CaretRightIcon,
@@ -10,6 +10,7 @@ import {
   LightningIcon,
   QrCodeIcon,
   ShuffleIcon,
+  SparkleIcon,
   XIcon,
 } from 'phosphor-react-native';
 import { useEffect, useMemo, useState } from 'react';
@@ -22,6 +23,7 @@ import { CountryPromptModal } from '@/components/CountryPromptModal';
 import { DailyReadingsView } from '@/components/DailyReadingsView';
 import { HeroCarousel } from '@/components/HeroCarousel';
 import { NotificationPromptModal } from '@/components/NotificationPromptModal';
+import { SaintsCarousel } from '@/components/SaintsCarousel';
 import { VaticanNewsSection } from '@/components/VaticanNewsSection';
 import {
   PAYWALL_ENABLED,
@@ -29,6 +31,7 @@ import {
 import { LIENZO } from '@/constants/theme';
 import { MAX_HEARTS } from '@/data/localSeed';
 import { translate, type AppLanguage } from '@/i18n/translations';
+import { getDailyWeekLabel } from '@/services/dailyChallengeService';
 import { useGameStore } from '@/store/useGameStore';
 import type { VaticanNewsQuizItem } from '@/types/trivia';
 
@@ -64,6 +67,7 @@ export default function HomeScreen() {
   const profile = useGameStore((s) => s.profile);
   const answeredCorrectByTopic = useGameStore((s) => s.answeredCorrectByTopic);
   const dailyCompletedDate = useGameStore((s) => s.dailyCompletedDate);
+  const hasDismissedSoftAuth = useGameStore((s) => s.hasDismissedSoftAuth);
   const hasDismissedCountryPrompt = useGameStore((s) => s.hasDismissedCountryPrompt);
   const hasPromptedNotifications = useGameStore((s) => s.hasPromptedNotifications);
   const refreshHearts = useGameStore((s) => s.refreshHearts);
@@ -91,12 +95,7 @@ export default function HomeScreen() {
   const today = getTodayKey();
   const completedDailyToday = dailyCompletedDate === today;
 
-  const dailyReadingsLabel = [
-    dailyChallenge.firstReadingRef ? `Lectura: ${dailyChallenge.firstReadingRef}` : null,
-    dailyChallenge.gospelRef ? `Evangelio: ${dailyChallenge.gospelRef}` : null,
-  ]
-    .filter(Boolean)
-    .join(' · ');
+  const dailyReadingsLabel = getDailyWeekLabel(dailyChallenge);
 
   const streakLabel =
     profile.streakCount === 1 ? '1 día' : `${profile.streakCount} días`;
@@ -176,8 +175,26 @@ export default function HomeScreen() {
     isHydrated &&
     !isBootstrapping &&
     profile.hasCompletedOnboarding &&
+    (!profile.isAnonymous || hasDismissedSoftAuth) &&
     !showCountryPrompt &&
     !hasPromptedNotifications;
+
+  const caacupeTopic = useMemo(
+    () => topics.find((t) => t.slug === 'novenario-caacupe') ?? null,
+    [topics]
+  );
+
+  const caacupeStats = useMemo(() => {
+    if (!caacupeTopic) return null;
+    const novenaLevels = levels.filter(
+      (l) => l.topicId === caacupeTopic.id || l.topicSlug === 'novenario-caacupe'
+    );
+    const doneDays = novenaLevels.filter((l) => Boolean(levelProgress[l.id]?.stars)).length;
+    return {
+      totalDays: Math.max(novenaLevels.length, 9),
+      doneDays,
+    };
+  }, [caacupeTopic, levelProgress, levels]);
 
   const orderedTopics = useMemo(() => {
     const items = topics.map((topic) => {
@@ -356,6 +373,40 @@ export default function HomeScreen() {
           banners={banners}
         />
 
+        {/* Destacado especial aparte: Novenario de la Virgen de Caacupé (9 cuestionarios) */}
+        {caacupeTopic && caacupeStats ? (
+          <Pressable
+            onPress={() =>
+              router.push({
+                pathname: '/category/[slug]',
+                params: { slug: 'novenario-caacupe' },
+              })
+            }
+            accessibilityRole="button"
+            accessibilityLabel={`Especial Novenario de la Virgen de Caacupé, ${caacupeStats.doneDays} de ${caacupeStats.totalDays} días completados`}
+            style={({ pressed }) => [styles.caacupeCard, pressed && styles.pressed]}
+          >
+            <View style={styles.caacupeIconBox}>
+              <SparkleIcon size={24} color="#0284C7" weight="duotone" />
+            </View>
+            <View style={styles.caacupeBody}>
+              <View style={styles.caacupeTopRow}>
+                <View style={styles.caacupeBadge}>
+                  <Text style={styles.caacupeBadgeText}>Especial · 9 días</Text>
+                </View>
+                <Text style={styles.caacupeProgress}>
+                  {caacupeStats.doneDays}/{caacupeStats.totalDays} días
+                </Text>
+              </View>
+              <Text style={styles.caacupeTitle}>Novenario de la Virgen de Caacupé</Text>
+              <Text style={styles.caacupeSub} numberOfLines={2}>
+                9 cuestionarios de fe, historia y devoción rumbo al 8 de diciembre.
+              </Text>
+            </View>
+            <CaretRightIcon size={20} color="#0284C7" weight="bold" />
+          </Pressable>
+        ) : null}
+
         {/* Repasar mis errores (Pro): solo aparece cuando hay preguntas falladas pendientes */}
         {wrongQuestionIds.length > 0 ? (
           <Pressable
@@ -431,6 +482,21 @@ export default function HomeScreen() {
             />
           ))}
         </ScrollView>
+
+        {/* Slide circular de Santos destacados (3 cuestionarios cada uno) */}
+        <SaintsCarousel
+          levels={levels}
+          levelProgress={levelProgress}
+          onSelectSaint={(saint) =>
+            router.push(`/saint/${saint.slug}` as Href)
+          }
+          onSeeAll={() =>
+            router.push({
+              pathname: '/category/[slug]',
+              params: { slug: 'santos' },
+            })
+          }
+        />
 
         {/* Nuevas noticias multimedios (Vatican News, ACI Prensa, Aleteia) con mini-quiz */}
         <VaticanNewsSection
@@ -873,5 +939,60 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontFamily: LIENZO.font.regular,
     color: LIENZO.color.ink2,
+  },
+  caacupeCard: {
+    marginTop: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    borderWidth: LIENZO.borderWidth.card,
+    borderColor: '#7DD3FC',
+    borderRadius: LIENZO.radius.banner,
+    backgroundColor: '#E0F2FE',
+    padding: 14,
+  },
+  caacupeIconBox: {
+    width: 46,
+    height: 46,
+    borderRadius: LIENZO.radius.icon,
+    backgroundColor: LIENZO.color.bg,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  caacupeBody: {
+    flex: 1,
+    minWidth: 0,
+    gap: 3,
+  },
+  caacupeTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  caacupeBadge: {
+    backgroundColor: '#0284C7',
+    borderRadius: LIENZO.radius.chip,
+    paddingHorizontal: 9,
+    paddingVertical: 2,
+  },
+  caacupeBadgeText: {
+    fontSize: 13,
+    lineHeight: 16,
+    fontFamily: LIENZO.font.bold,
+    color: LIENZO.color.onPrimary,
+  },
+  caacupeProgress: {
+    ...LIENZO.type.captionBold,
+    color: '#0369A1',
+  },
+  caacupeTitle: {
+    ...LIENZO.type.item,
+    color: '#0C4A6E',
+  },
+  caacupeSub: {
+    ...LIENZO.type.caption,
+    color: '#075985',
   },
 });

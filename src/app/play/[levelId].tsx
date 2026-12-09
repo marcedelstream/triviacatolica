@@ -43,7 +43,7 @@ import {
 import { LIENZO, getCategoryTheme } from '@/constants/theme';
 import { MAX_HEARTS } from '@/data/localSeed';
 import { playGameCue } from '@/lib/gameFeedback';
-import { getTodayDateKey } from '@/services/dailyChallengeService';
+import { getDailyWeekLabel, getTodayDateKey } from '@/services/dailyChallengeService';
 import {
   selectQuestionsForDailyChallenge,
   selectQuestionsForLevel,
@@ -53,7 +53,7 @@ import {
   createVersusMatchRemote,
   fetchVersusMatchById,
 } from '@/services/versusService';
-import { useGameStore, type RoundCompletionResult } from '@/store/useGameStore';
+import { sanitizeUsername, useGameStore, type RoundCompletionResult } from '@/store/useGameStore';
 import type { Question, VersusMatch } from '@/types/trivia';
 
 const SECONDS_PER_QUESTION = 25;
@@ -133,7 +133,10 @@ function createRandomSeed(): number {
 }
 
 export default function PlayScreen() {
-  const { levelId } = useLocalSearchParams<{ levelId: string }>();
+  const { levelId, communityId: communityIdParam } = useLocalSearchParams<{
+    levelId: string;
+    communityId?: string;
+  }>();
   const router = useRouter();
 
   const topics = useGameStore((s) => s.topics);
@@ -144,6 +147,7 @@ export default function PlayScreen() {
   const wrongQuestionIds = useGameStore((s) => s.wrongQuestionIds);
   const dailyCompletedDate = useGameStore((s) => s.dailyCompletedDate);
   const versusMatches = useGameStore((s) => s.versusMatches);
+  const communityPostsByRoom = useGameStore((s) => s.communityPostsByRoom);
   const leaderboardPeers = useGameStore((s) => s.leaderboardPeers);
   const profile = useGameStore((s) => s.profile);
   const consumeHeart = useGameStore((s) => s.consumeHeart);
@@ -152,6 +156,7 @@ export default function PlayScreen() {
   const submitQuestionReport = useGameStore((s) => s.submitQuestionReport);
   const setAvatar = useGameStore((s) => s.setAvatar);
   const upsertVersusMatch = useGameStore((s) => s.upsertVersusMatch);
+  const publishCommunityPost = useGameStore((s) => s.publishCommunityPost);
   const getDailyQuizzesPlayedToday = useGameStore((s) => s.getDailyQuizzesPlayedToday);
 
   const [sessionSeed, setSessionSeed] = useState<number>(() => createRandomSeed());
@@ -168,19 +173,37 @@ export default function PlayScreen() {
   const isVersusResponse =
     typeof levelId === 'string' && levelId.startsWith('versus-match-');
   const versusMatchId = isVersusResponse ? levelId.replace(/^versus-match-/, '') : null;
+  const isVersusCommunity =
+    typeof levelId === 'string' && levelId.startsWith('versus-community-');
+  const versusCommunityId = isVersusCommunity
+    ? levelId.replace(/^versus-community-/, '')
+    : null;
   const isVersusNew =
-    typeof levelId === 'string' && levelId.startsWith('versus-') && !isVersusResponse;
-  const isVersus = isVersusNew || isVersusResponse;
+    typeof levelId === 'string' &&
+    levelId.startsWith('versus-') &&
+    !isVersusResponse &&
+    !isVersusCommunity;
+  const isVersus = isVersusNew || isVersusResponse || isVersusCommunity;
 
   const localVersusMatch = useMemo(() => {
     if (versusMatchId) {
-      return versusMatches.find((m) => m.id === versusMatchId) ?? null;
+      const fromMatches = versusMatches.find((m) => m.id === versusMatchId);
+      if (fromMatches) return fromMatches;
+      // También buscar entre los desafíos publicados en las salas cargadas
+      for (const roomPosts of Object.values(communityPostsByRoom)) {
+        const postHit = roomPosts.find(
+          (p) => p.versusMatchId === versusMatchId || p.versusMatch?.id === versusMatchId
+        );
+        if (postHit?.versusMatch) return postHit.versusMatch;
+      }
+      return null;
     }
     if (isVersusNew) {
       const targetUser = levelId.replace(/^versus-/, '').replace(/^@/, '').toLowerCase();
       return (
         versusMatches.find(
           (m) =>
+            !m.isOpenChallenge &&
             m.status === 'waiting_opponent' &&
             m.challengerId === profile.id &&
             m.opponentUsername.toLowerCase() === targetUser
@@ -188,9 +211,15 @@ export default function PlayScreen() {
       );
     }
     return null;
-  }, [isVersusNew, levelId, profile.id, versusMatchId, versusMatches]);
+  }, [communityPostsByRoom, isVersusNew, levelId, profile.id, versusMatchId, versusMatches]);
 
   const activeVersusMatch = loadedVersusMatch ?? localVersusMatch;
+  const targetCommunityId =
+    versusCommunityId ??
+    communityIdParam ??
+    completedVersusMatch?.communityId ??
+    activeVersusMatch?.communityId ??
+    null;
   const isLoadingVersusMatch =
     Boolean(versusMatchId) && !activeVersusMatch && versusLookupKey !== versusMatchId;
 
@@ -503,15 +532,43 @@ export default function PlayScreen() {
     setAnimatedXp(0);
     setSummary(result);
 
-    // Guardar o resolver el duelo Versus por turnos (estilo Preguntados, con empate incluido)
-    if (isVersusNew && versusOpponent) {
+    // Guardar o resolver el duelo Versus por turnos (1 vs 1 o desafío abierto en sala)
+    const myHandle =
+      profile.username || sanitizeUsername(profile.displayName) || 'peregrino';
+    const myName = profile.displayName || 'Peregrino';
+
+    if (isVersusCommunity && versusCommunityId) {
+      void createVersusMatchRemote({
+        challengerId: profile.id,
+        challengerUsername: myHandle,
+        challengerName: myName,
+        opponentId: null,
+        opponentUsername: '',
+        opponentName: 'Cualquier miembro',
+        communityId: versusCommunityId,
+        isOpenChallenge: true,
+        questionIds: roundQuestions.map((q) => q.id),
+        totalQuestions: roundQuestions.length,
+        challengerScore: correctIds.length,
+      }).then(async (saved) => {
+        upsertVersusMatch(saved);
+        setCompletedVersusMatch(saved);
+        await publishCommunityPost({
+          communityId: versusCommunityId,
+          postType: 'versus',
+          body: `¡Lancé un desafío abierto de ${roundQuestions.length} preguntas! ¿Quién se anima a aceptarlo?`,
+          versusMatchId: saved.id,
+          versusMatch: saved,
+        });
+      });
+    } else if (isVersusNew && versusOpponent) {
       const peer = leaderboardPeers.find(
         (p) => p.username?.trim().toLowerCase() === versusOpponent.toLowerCase()
       );
       void createVersusMatchRemote({
         challengerId: profile.id,
-        challengerUsername: profile.username || 'peregrino',
-        challengerName: profile.displayName || 'Peregrino',
+        challengerUsername: myHandle,
+        challengerName: myName,
         opponentId: peer?.id ?? null,
         opponentUsername: versusOpponent.toLowerCase(),
         opponentName: peer?.displayName ?? `@${versusOpponent}`,
@@ -522,10 +579,16 @@ export default function PlayScreen() {
         upsertVersusMatch(saved);
         setCompletedVersusMatch(saved);
       });
-    } else if (isVersusResponse && activeVersusMatch && activeVersusMatch.status === 'waiting_opponent') {
+    } else if (
+      isVersusResponse &&
+      activeVersusMatch &&
+      activeVersusMatch.status === 'waiting_opponent'
+    ) {
       void completeOpponentVersusTurn({
         match: activeVersusMatch,
         opponentId: profile.id,
+        opponentUsername: myHandle,
+        opponentName: myName,
         opponentScore: correctIds.length,
       }).then((resolved) => {
         upsertVersusMatch(resolved);
@@ -589,8 +652,11 @@ export default function PlayScreen() {
   );
 
   if ((versusAlreadyWaitingOnOpponent || versusAlreadyCompleted) && activeVersusMatch) {
+    const isOpenRoomWaiting = Boolean(
+      versusAlreadyWaitingOnOpponent && activeVersusMatch.isOpenChallenge
+    );
     const rivalName = isChallengerOfActive
-      ? activeVersusMatch.opponentUsername
+      ? activeVersusMatch.opponentUsername || 'la sala'
       : activeVersusMatch.challengerUsername;
     const myScore = isChallengerOfActive
       ? activeVersusMatch.challengerScore
@@ -600,14 +666,28 @@ export default function PlayScreen() {
       : activeVersusMatch.challengerScore;
     const inviteUrl = `https://triviacatolica.com/play/versus-match-${activeVersusMatch.id}`;
 
-    const resultTitle = versusAlreadyWaitingOnOpponent
-      ? `Esperando a @${rivalName}`
-      : activeVersusMatch.winner === 'tie'
-        ? `Empate contra @${rivalName}`
-        : (isChallengerOfActive && activeVersusMatch.winner === 'challenger') ||
-            (!isChallengerOfActive && activeVersusMatch.winner === 'opponent')
-          ? `¡Le ganaste a @${rivalName}!`
-          : `Ganó @${rivalName}`;
+    const isViewerParticipant =
+      isChallengerOfActive ||
+      activeVersusMatch.opponentId === profile.id ||
+      (selfUsernameLower &&
+        activeVersusMatch.opponentUsername.toLowerCase() === selfUsernameLower);
+
+    const resultTitle = isOpenRoomWaiting
+      ? 'Desafío abierto en la sala'
+      : versusAlreadyWaitingOnOpponent
+        ? `Esperando a @${rivalName}`
+        : activeVersusMatch.winner === 'tie'
+          ? isViewerParticipant
+            ? `Empate contra @${rivalName}`
+            : `Empate · @${activeVersusMatch.challengerUsername} vs @${activeVersusMatch.opponentUsername}`
+          : !isViewerParticipant
+            ? activeVersusMatch.winner === 'challenger'
+              ? `Ganó @${activeVersusMatch.challengerUsername}`
+              : `Ganó @${activeVersusMatch.opponentUsername}`
+            : (isChallengerOfActive && activeVersusMatch.winner === 'challenger') ||
+                (!isChallengerOfActive && activeVersusMatch.winner === 'opponent')
+              ? `¡Le ganaste a @${rivalName}!`
+              : `Ganó @${rivalName}`;
 
     return (
       <ScreenFrame edges={['top', 'bottom']}>
@@ -626,18 +706,33 @@ export default function PlayScreen() {
           </View>
           <Text style={styles.summaryTitle}>{resultTitle}</Text>
           <Text style={styles.summarySub}>
-            {versusAlreadyWaitingOnOpponent
-              ? `Ya completaste tu turno con ${activeVersusMatch.challengerScore}/${activeVersusMatch.totalQuestions}. Estamos esperando que @${rivalName} juegue su turno con las mismas ${activeVersusMatch.totalQuestions} preguntas.`
-              : `Este duelo ya finalizó con marcador ${myScore} – ${rivalScore}. Podés iniciar un nuevo desafío desde Modo Versus.`}
+            {isOpenRoomWaiting
+              ? `Ya completaste tu turno con ${activeVersusMatch.challengerScore}/${activeVersusMatch.totalQuestions}. Cualquier miembro de la sala puede aceptar tu desafío.`
+              : versusAlreadyWaitingOnOpponent
+                ? `Ya completaste tu turno con ${activeVersusMatch.challengerScore}/${activeVersusMatch.totalQuestions}. Estamos esperando que @${rivalName} juegue su turno con las mismas ${activeVersusMatch.totalQuestions} preguntas.`
+                : !isViewerParticipant
+                  ? `Este desafío de la sala ya finalizó: @${activeVersusMatch.challengerUsername} ${activeVersusMatch.challengerScore} – ${activeVersusMatch.opponentScore ?? 0} @${activeVersusMatch.opponentUsername}.`
+                  : `Este duelo ya finalizó con marcador ${myScore} – ${rivalScore}. Podés iniciar un nuevo desafío cuando quieras.`}
           </Text>
 
           <View style={styles.summaryActions}>
             <Pressable
-              onPress={() => router.replace('/versus')}
+              onPress={() => {
+                if (targetCommunityId) {
+                  router.replace({
+                    pathname: '/community/[id]',
+                    params: { id: targetCommunityId },
+                  });
+                } else {
+                  router.replace('/versus');
+                }
+              }}
               style={({ pressed }) => [styles.primaryBtn, pressed && styles.pressed]}
               accessibilityRole="button"
             >
-              <Text style={styles.primaryBtnText}>Ir a Modo Versus</Text>
+              <Text style={styles.primaryBtnText}>
+                {targetCommunityId ? 'Volver a la sala' : 'Ir a Modo Versus'}
+              </Text>
             </Pressable>
 
             {versusAlreadyWaitingOnOpponent ? (
@@ -785,9 +880,11 @@ export default function PlayScreen() {
                 completedVersusMatch.winner === 'opponent')
             ? '¡Ganaste el duelo Versus!'
             : `Ganó @${versusOpponent ?? 'tu rival'}`
-        : isVersusNew && versusOpponent
-          ? `¡Turno listo contra @${versusOpponent}!`
-          : null;
+        : isVersusCommunity
+          ? '¡Desafío publicado en la sala!'
+          : isVersusNew && versusOpponent
+            ? `¡Turno listo contra @${versusOpponent}!`
+            : null;
 
     const congratsTitle =
       versusOutcomeTitle ??
@@ -835,20 +932,24 @@ export default function PlayScreen() {
                   completedVersusMatch.challengerId === profile.id
                     ? (completedVersusMatch.opponentScore ?? 0)
                     : completedVersusMatch.challengerScore
-                } @${versusOpponent ?? 'rival'}.`
-              : isVersusNew && versusOpponent
-                ? `Hiciste ${correctIds.length} de ${roundQuestions.length}. Ahora es el turno de @${versusOpponent} con las mismas 5 preguntas.`
-                : `Respondiste bien ${correctIds.length} de ${roundQuestions.length} preguntas${
-                    isErrorReview
-                      ? ' en tu Repaso de errores.'
-                      : isFreePlay
-                        ? ' en Juego libre (5 al azar).'
-                        : currentNewsItem
-                          ? ` sobre "${currentNewsItem.title}".`
-                          : isDaily
-                            ? ' del Desafío del día.'
-                            : ` en ${currentLevel?.title ?? 'este nivel'}.`
-                  }`}
+                } @${versusOpponent ?? 'rival'}.${
+                  targetCommunityId ? ' Todos los miembros de la sala ya pueden ver el resultado.' : ''
+                }`
+              : isVersusCommunity
+                ? `Hiciste ${correctIds.length} de ${roundQuestions.length}. Cualquier miembro de la sala ya puede aceptar tu desafío y todos verán el resultado cuando termine.`
+                : isVersusNew && versusOpponent
+                  ? `Hiciste ${correctIds.length} de ${roundQuestions.length}. Ahora es el turno de @${versusOpponent} con las mismas 5 preguntas.`
+                  : `Respondiste bien ${correctIds.length} de ${roundQuestions.length} preguntas${
+                      isErrorReview
+                        ? ' en tu Repaso de errores.'
+                        : isFreePlay
+                          ? ' en Juego libre (5 al azar).'
+                          : currentNewsItem
+                            ? ` sobre "${currentNewsItem.title}".`
+                            : isDaily
+                              ? ' del Desafío del día.'
+                              : ` en ${currentLevel?.title ?? 'este nivel'}.`
+                    }`}
           </Text>
 
           <View style={styles.summaryStats}>
@@ -955,8 +1056,9 @@ export default function PlayScreen() {
           <View style={styles.summaryActions}>
             <Pressable
               onPress={async () => {
-                const shareTextOnly =
-                  isVersus && versusOpponent
+                const shareTextOnly = isVersusCommunity
+                  ? `¡Lancé un desafío abierto en mi sala de Trivia Católica! Hice ${correctIds.length}/${roundQuestions.length}. ¿Quién se anima a superarme?`
+                  : isVersus && versusOpponent
                     ? `¡Desafío Versus en Trivia Católica! Hice ${correctIds.length}/${roundQuestions.length} contra @${versusOpponent}. ¿Podés superarme?`
                     : `Respondí ${correctIds.length}/${roundQuestions.length} en Trivia Católica (${
                         isFreePlay
@@ -998,14 +1100,25 @@ export default function PlayScreen() {
             </Pressable>
 
             <Pressable
-              onPress={handleSafeExit}
+              onPress={() => {
+                if (targetCommunityId) {
+                  router.replace({
+                    pathname: '/community/[id]',
+                    params: { id: targetCommunityId },
+                  });
+                  return;
+                }
+                handleSafeExit();
+              }}
               style={({ pressed }) => [styles.secondaryBtn, pressed && styles.pressed]}
               accessibilityRole="button"
             >
               <Text style={styles.secondaryBtnText}>
-                {isDaily || isNewsQuiz || isFreePlay || isVersus || !router.canGoBack()
-                  ? 'Volver al inicio'
-                  : 'Volver a la categoría'}
+                {targetCommunityId
+                  ? 'Volver a la sala'
+                  : isDaily || isNewsQuiz || isFreePlay || isVersus || !router.canGoBack()
+                    ? 'Volver al inicio'
+                    : 'Volver a la categoría'}
               </Text>
             </Pressable>
 
@@ -1217,9 +1330,7 @@ export default function PlayScreen() {
                     : currentNewsItem
                       ? `${currentNewsItem.sourceName} · ${currentNewsItem.sectionLabel}`
                       : isDaily
-                        ? `${dailyChallenge.sourceLabel}${
-                            dailyChallenge.gospelRef ? ` · ${dailyChallenge.gospelRef}` : ''
-                          }`
+                        ? `Desafío del día · ${getDailyWeekLabel(dailyChallenge)}`
                         : (topicForQuestion?.title ?? 'Trivia')
             }
             selectedIndex={selectedIndex}

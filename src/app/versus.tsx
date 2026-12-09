@@ -380,26 +380,42 @@ export default function VersusScreen() {
               <View key={m.id} style={styles.matchCard}>
                 <View style={styles.matchInfo}>
                   <Text style={styles.matchTitle} numberOfLines={1}>
-                    vs @{m.opponentUsername}
+                    {m.isOpenChallenge ? 'Desafío abierto en sala' : `vs @${m.opponentUsername}`}
                   </Text>
                   <View style={styles.waitMetaRow}>
                     <ClockIcon size={14} color={LIENZO.color.ink2} weight="regular" />
                     <Text style={styles.matchMeta}>
-                      Tu puntaje: {m.challengerScore}/{m.totalQuestions} · Falta su turno
+                      Tu puntaje: {m.challengerScore}/{m.totalQuestions} ·{' '}
+                      {m.isOpenChallenge ? 'Esperando rival en la sala' : 'Falta su turno'}
                     </Text>
                   </View>
                 </View>
-                <Pressable
-                  onPress={() => void handleShareMatch(m)}
-                  style={({ pressed }) => [styles.subtleIconBtn, pressed && styles.pressed]}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Compartir duelo con @${m.opponentUsername}`}
-                >
-                  <ShareNetworkIcon size={17} color={LIENZO.color.ink} weight="regular" />
-                  <Text style={styles.subtleIconText}>
-                    {copiedId === m.id ? 'Copiado' : 'Enviar'}
-                  </Text>
-                </Pressable>
+                {m.isOpenChallenge && m.communityId ? (
+                  <Pressable
+                    onPress={() =>
+                      router.push({
+                        pathname: '/community/[id]',
+                        params: { id: m.communityId! },
+                      })
+                    }
+                    style={({ pressed }) => [styles.subtleIconBtn, pressed && styles.pressed]}
+                    accessibilityRole="button"
+                  >
+                    <Text style={styles.subtleIconText}>Ver sala</Text>
+                  </Pressable>
+                ) : (
+                  <Pressable
+                    onPress={() => void handleShareMatch(m)}
+                    style={({ pressed }) => [styles.subtleIconBtn, pressed && styles.pressed]}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Compartir duelo con @${m.opponentUsername}`}
+                  >
+                    <ShareNetworkIcon size={17} color={LIENZO.color.ink} weight="regular" />
+                    <Text style={styles.subtleIconText}>
+                      {copiedId === m.id ? 'Copiado' : 'Enviar'}
+                    </Text>
+                  </Pressable>
+                )}
               </View>
             ))}
           </View>

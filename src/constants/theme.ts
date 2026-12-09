@@ -9,6 +9,9 @@
  */
 
 export type CategorySlug =
+  | 'novenario-caacupe'
+  | 'nacimiento-jesus'
+  | 'intro-catolicismo'
   | 'vida-diaria'
   | 'completa-frase'
   | 'canciones-catolicas'
@@ -24,6 +27,9 @@ export type CategorySlug =
 export type BannerType = 'oracion' | 'iniciativa' | 'novedad';
 
 export type CategoryIconName =
+  | 'sparkle'
+  | 'star'
+  | 'compass'
   | 'sun-horizon'
   | 'quotes'
   | 'music-notes'
@@ -67,6 +73,21 @@ export const LIENZO = {
   },
 
   category: {
+    'novenario-caacupe': {
+      color: '#0284C7',
+      soft: '#E0F2FE',
+      icon: 'sparkle' as CategoryIconName,
+    },
+    'nacimiento-jesus': {
+      color: '#B45309',
+      soft: '#FEF3C7',
+      icon: 'star' as CategoryIconName,
+    },
+    'intro-catolicismo': {
+      color: '#0F766E',
+      soft: '#E6F6F4',
+      icon: 'compass' as CategoryIconName,
+    },
     'vida-diaria': {
       color: '#5C7C28',
       soft: '#EFF5E6',
