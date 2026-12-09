@@ -202,7 +202,7 @@ export default function VersusScreen() {
           <ArrowLeftIcon size={24} color={LIENZO.color.ink} weight="regular" />
         </Pressable>
         <Text style={styles.topTitle}>Versus</Text>
-        <View style={styles.quotaPill}>
+        <View style={[styles.quotaPill, !PAYWALL_ENABLED && styles.hidden]}>
           {profile.isPremium ? (
             <>
               <CrownIcon size={14} color={LIENZO.color.goldInk} weight="duotone" />
@@ -330,7 +330,7 @@ export default function VersusScreen() {
           ) : null}
         </View>
 
-        {!profile.isPremium && versusRemaining === 0 ? (
+        {PAYWALL_ENABLED && !profile.isPremium && versusRemaining === 0 ? (
           <Pressable
             onPress={() => router.push('/paywall?reason=daily_limit')}
             style={({ pressed }) => [styles.limitNotice, pressed && styles.pressed]}
@@ -509,6 +509,7 @@ const styles = StyleSheet.create({
     flex: 1,
     textAlign: 'center',
   },
+  hidden: { opacity: 0 },
   quotaPill: {
     flexDirection: 'row',
     alignItems: 'center',

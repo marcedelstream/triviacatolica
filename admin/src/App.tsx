@@ -8,12 +8,14 @@ import {
   LayoutDashboard,
   LogOut,
   Megaphone,
+  ShieldAlert,
   Users,
 } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 
 import { isSupabaseConfigured, supabase } from './lib/supabase';
 import { BannersNewsPage } from './pages/BannersNewsPage';
+import { CommunityReportsPage } from './pages/CommunityReportsPage';
 import { DailyChallengesPage } from './pages/DailyChallengesPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { NotificationsPage } from './pages/NotificationsPage';
@@ -29,6 +31,7 @@ type TabId =
   | 'references'
   | 'banners'
   | 'reports'
+  | 'community-reports'
   | 'users'
   | 'notifications';
 
@@ -39,6 +42,7 @@ const NAV_ITEMS: { id: TabId; label: string; icon: typeof LayoutDashboard }[] = 
   { id: 'references', label: 'Fuentes Biblia/CIC', icon: BookOpen },
   { id: 'banners', label: 'Banners y Noticias', icon: Megaphone },
   { id: 'reports', label: 'Reportes', icon: Flag },
+  { id: 'community-reports', label: 'Denuncias', icon: ShieldAlert },
   { id: 'users', label: 'Usuarios', icon: Users },
   { id: 'notifications', label: 'Notificaciones Push', icon: Bell },
 ];
@@ -229,6 +233,7 @@ export function App() {
         {tab === 'references' ? <ReferencesPage /> : null}
         {tab === 'banners' ? <BannersNewsPage /> : null}
         {tab === 'reports' ? <ReportsPage /> : null}
+        {tab === 'community-reports' ? <CommunityReportsPage /> : null}
         {tab === 'users' ? <UsersPage /> : null}
         {tab === 'notifications' ? <NotificationsPage /> : null}
       </main>

@@ -426,7 +426,7 @@ export default function HomeScreen() {
                 <Text style={styles.reviewTitle}>
                   {translate(lang, 'reviewMistakesTitle')}
                 </Text>
-                {!profile.isPremium ? (
+                {PAYWALL_ENABLED && !profile.isPremium ? (
                   <View style={styles.proMiniPill}>
                     <CrownIcon size={12} color={LIENZO.color.goldInk} weight="duotone" />
                     <Text style={styles.proMiniText}>

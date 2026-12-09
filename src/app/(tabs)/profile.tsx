@@ -109,6 +109,9 @@ export default function ProfileScreen() {
   const clearUsernameConflict = useGameStore((s) => s.clearUsernameConflict);
   const signOut = useGameStore((s) => s.signOut);
   const deleteAccount = useGameStore((s) => s.deleteAccount);
+  const blockedUsers = useGameStore((s) => s.blockedUsers);
+  const setUserBlocked = useGameStore((s) => s.setUserBlocked);
+  const [unblockingId, setUnblockingId] = useState<string | null>(null);
 
   const [editingProfile, setEditingProfile] = useState(false);
   const [draftName, setDraftName] = useState(profile.displayName);
@@ -427,8 +430,8 @@ export default function ProfileScreen() {
         <Text style={styles.sectionTitle}>{translate(lang, 'profileAvatars')}</Text>
         <View style={styles.card}>
           <Text style={styles.settingDesc}>
-            Desbloqueá cada personaje sumando XP en los quizzes. Con Plan Pro jugás sin límite
-            diario para llegar más rápido.
+            Desbloqueá cada personaje sumando XP en los quizzes.
+            {PAYWALL_ENABLED ? ' Con Plan Pro jugás sin límite diario para llegar más rápido.' : ''}
           </Text>
 
           <View style={styles.avatarGrid}>
@@ -656,6 +659,40 @@ export default function ProfileScreen() {
             />
           </View>
         </View>
+
+        {/* Usuarios bloqueados en Comunidades: se pueden desbloquear */}
+        {blockedUsers.length > 0 ? (
+          <>
+            <Text style={styles.sectionTitle}>Usuarios bloqueados</Text>
+            <View style={styles.card}>
+              {blockedUsers.map((u, idx) => (
+                <View key={u.id}>
+                  {idx > 0 ? <View style={styles.divider} /> : null}
+                  <View style={styles.linkRow}>
+                    <Text style={[styles.settingTitle, styles.linkText]} numberOfLines={1}>
+                      {u.username ? `@${u.username}` : 'Usuario'}
+                    </Text>
+                    <Pressable
+                      onPress={async () => {
+                        setUnblockingId(u.id);
+                        await setUserBlocked(u.id, false);
+                        setUnblockingId(null);
+                      }}
+                      disabled={unblockingId === u.id}
+                      style={({ pressed }) => [pressed && styles.pressed]}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Desbloquear a ${u.username || 'este usuario'}`}
+                    >
+                      <Text style={styles.unblockText}>
+                        {unblockingId === u.id ? 'Desbloqueando…' : 'Desbloquear'}
+                      </Text>
+                    </Pressable>
+                  </View>
+                </View>
+              ))}
+            </View>
+          </>
+        ) : null}
 
         {/* Cuenta: ayuda, legales, cerrar sesión y eliminar cuenta */}
         <Text style={styles.sectionTitle}>{translate(lang, 'profileAccountHelp')}</Text>
@@ -1192,6 +1229,10 @@ const styles = StyleSheet.create({
   settingTitle: {
     ...LIENZO.type.item,
     color: LIENZO.color.ink,
+  },
+  unblockText: {
+    ...LIENZO.type.smallBold,
+    color: LIENZO.color.primaryInk,
   },
   settingDesc: {
     ...LIENZO.type.caption,

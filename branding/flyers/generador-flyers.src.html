@@ -1,0 +1,415 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flyers Trivia Católica</title>
+<!-- Archivo fuente. No lo abras directo: corré `node branding/flyers/build.mjs`
+     y usá generador-flyers.html, que trae las fuentes y el logo adentro. -->
+<style>
+  @font-face { font-family:'SS3'; font-weight:400; src:url(data:font/ttf;base64,__FONT_400__) format('truetype'); }
+  @font-face { font-family:'SS3'; font-weight:600; src:url(data:font/ttf;base64,__FONT_600__) format('truetype'); }
+  @font-face { font-family:'SS3'; font-weight:700; src:url(data:font/ttf;base64,__FONT_700__) format('truetype'); }
+  :root { --primary:#2F5BD3; --primary-ink:#1E3F9E; --primary-soft:#EEF2FD; --ink:#14161C; --ink2:#5B6170; --line:#E6E8EE; --bg:#FFFFFF; --bgApp:#F2F3F6; }
+  * { box-sizing:border-box; }
+  html, body { margin:0; }
+  body { background:var(--bgApp); color:var(--ink); font:400 16px/1.45 'SS3', system-ui, sans-serif; }
+  .app { display:grid; grid-template-columns:minmax(320px, 400px) 1fr; min-height:100vh; }
+  .panel { background:var(--bg); border-right:1.5px solid var(--line); padding:24px 22px 40px; }
+  .preview { padding:24px; display:flex; flex-direction:column; align-items:center; justify-content:flex-start; gap:12px; position:sticky; top:0; height:100vh; }
+  .preview canvas { display:block; max-width:100%; max-height:calc(100vh - 90px); width:auto; height:auto; border-radius:12px; border:1.5px solid var(--line); background:#fff; }
+  .preview .meta { color:var(--ink2); font-size:15px; }
+  h1 { font-size:24px; line-height:1.15; font-weight:700; margin:0 0 4px; }
+  .hint { color:var(--ink2); font-size:15px; margin:0 0 18px; }
+  fieldset { border:0; padding:0; margin:0 0 18px; }
+  legend, label.lbl { display:block; font-weight:600; font-size:15px; margin:0 0 6px; }
+  .field { margin-bottom:16px; }
+  .field small { display:block; color:var(--ink2); font-size:14px; margin-top:4px; }
+  input[type=text], textarea, select { width:100%; min-height:44px; padding:10px 12px; border:1.5px solid var(--line); border-radius:12px; font:400 16px/1.35 'SS3', system-ui, sans-serif; color:var(--ink); background:#fff; }
+  textarea { resize:vertical; min-height:76px; }
+  .seg { display:flex; flex-wrap:wrap; gap:8px; }
+  .seg label { flex:1 1 auto; position:relative; }
+  .seg input { position:absolute; opacity:0; inset:0; margin:0; cursor:pointer; }
+  .seg span { display:flex; align-items:center; justify-content:center; gap:8px; min-height:44px; padding:8px 12px; border:1.5px solid var(--line); border-radius:12px; font-weight:600; font-size:15px; color:var(--ink2); background:#fff; text-align:center; line-height:1.2; }
+  .seg input:checked + span { border:2px solid var(--primary); background:var(--primary-soft); color:var(--primary-ink); }
+  .seg input:focus-visible + span { outline:3px solid var(--primary); outline-offset:2px; }
+  .dot { width:16px; height:16px; border-radius:50%; border:1.5px solid var(--line); flex:none; }
+  .btn { display:flex; align-items:center; justify-content:center; width:100%; min-height:48px; padding:10px 14px; border:0; border-radius:12px; background:var(--primary); color:#fff; font:700 17px 'SS3', system-ui, sans-serif; cursor:pointer; margin-top:10px; }
+  .btn.ghost { background:#fff; color:var(--primary-ink); border:1.5px solid var(--line); }
+  .btn:disabled { opacity:.55; cursor:default; }
+  .row { display:flex; gap:8px; }
+  .row .btn { margin-top:0; }
+  input[type=file] { width:100%; min-height:44px; font:400 15px 'SS3', system-ui, sans-serif; padding:8px 0; }
+  :focus-visible { outline:3px solid var(--primary); outline-offset:2px; }
+  .status { min-height:22px; margin-top:10px; color:#2B754D; font-weight:600; font-size:15px; }
+  hr { border:0; border-top:1.5px solid var(--line); margin:20px 0; }
+  @media (max-width: 860px) {
+    .app { grid-template-columns:1fr; }
+    .panel { border-right:0; border-bottom:1.5px solid var(--line); order:2; padding:20px 16px 32px; }
+    .preview { order:1; position:static; height:auto; padding:16px; }
+    .preview canvas { max-height:70vh; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="panel" aria-label="Controles del flyer">
+    <h1>Flyers Trivia Católica</h1>
+    <p class="hint">Elegí una plantilla, editá los textos y descargá el PNG. Funciona sin internet.</p>
+
+    <fieldset>
+      <legend>Plantilla</legend>
+      <div class="seg" id="tpl"></div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Formato</legend>
+      <div class="seg">
+        <label><input type="radio" name="fmt" value="feed" checked><span>Feed 1080×1350</span></label>
+        <label><input type="radio" name="fmt" value="story"><span>Historia 1080×1920</span></label>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Fondo</legend>
+      <div class="seg">
+        <label><input type="radio" name="bg" value="primary" checked><span><i class="dot" style="background:#2F5BD3"></i>Azul</span></label>
+        <label><input type="radio" name="bg" value="white"><span><i class="dot" style="background:#fff"></i>Blanco</span></label>
+        <label><input type="radio" name="bg" value="dark"><span><i class="dot" style="background:#14161C"></i>Negro</span></label>
+      </div>
+    </fieldset>
+
+    <div class="field">
+      <label class="lbl" for="f-tag">Etiqueta de arriba</label>
+      <input type="text" id="f-tag" maxlength="28">
+      <small>Se muestra en mayúsculas.</small>
+    </div>
+    <div class="field">
+      <label class="lbl" for="f-title">Título</label>
+      <textarea id="f-title" rows="3"></textarea>
+      <small>Lo que pongas entre *asteriscos* va resaltado en un bloque de color.</small>
+    </div>
+    <div class="field">
+      <label class="lbl" for="f-body">Texto</label>
+      <textarea id="f-body" rows="3"></textarea>
+    </div>
+    <div class="field">
+      <label class="lbl" for="f-foot1">Pie, línea 1</label>
+      <input type="text" id="f-foot1">
+    </div>
+    <div class="field">
+      <label class="lbl" for="f-foot2">Pie, línea 2</label>
+      <input type="text" id="f-foot2">
+    </div>
+
+    <div class="field" id="brand-wrap" hidden>
+      <label class="lbl" for="f-brand">Logo de la marca</label>
+      <input type="file" id="f-brand" accept="image/*">
+      <small>PNG o SVG, mejor con fondo transparente. Se centra en el recuadro sin deformarse.</small>
+      <button type="button" class="btn ghost" id="b-brand-clear" disabled>Quitar logo</button>
+    </div>
+
+    <hr>
+    <button type="button" class="btn" id="b-png">Descargar PNG</button>
+    <button type="button" class="btn ghost" id="b-both">Descargar feed + historia</button>
+    <div class="status" id="status" role="status" aria-live="polite"></div>
+  </aside>
+
+  <main class="preview">
+    <canvas id="cv" width="1080" height="1350" role="img" aria-label="Vista previa del flyer"></canvas>
+    <div class="meta" id="meta">1080 × 1350 px</div>
+  </main>
+</div>
+
+<script>
+const LOGO_SVG = __LOGO_SVG__;
+const WEB = 'triviacatolica.com';
+const C = { primary:'#2F5BD3', primaryInk:'#1E3F9E', onPrimary2:'#DCE4FA', ink:'#14161C', ink2:'#5B6170', line:'#E6E8EE', white:'#FFFFFF', darkSub:'#B9BEC9' };
+
+const TEMPLATES = [
+  { id:'cat',   name:'Categorías', tag:'Trivia bíblica', title:'Jugá por *categorías*', body:'Antiguo y Nuevo Testamento, Santos, Sacramentos, Liturgia y la Virgen María.' },
+  { id:'learn', name:'Aprendé',    tag:'Biblia y Catecismo', title:'Aprendé con *cada respuesta*', body:'Cada pregunta trae su cita de la Biblia y del Catecismo para que sigas leyendo.' },
+  { id:'vs',    name:'Versus',     tag:'Modo Versus', title:'Desafiá a tus *amigos*', body:'Respondan las mismas preguntas y descubran quién sabe más de la fe.' },
+  { id:'thanks',name:'Agradecimiento', tag:'Gracias', title:'Gracias por *acompañarnos*', body:'Con tu apoyo, más personas aprenden y comparten la fe jugando.', brand:true },
+  { id:'blank', name:'En blanco',  tag:'', title:'', body:'' },
+];
+const FOOT = ['Descargá gratis', 'App Store · Google Play'];
+
+// Colores por fondo. Todo par texto/fondo pasa 4.5:1; el bloque resaltado pasa 3:1 contra el fondo.
+// Sobre el azul el texto va BLANCO: el oscuro #14161C sobre #2F5BD3 da solo 3:1 y no se lee bien en los textos chicos.
+const THEMES = {
+  primary: { bg:C.primary, fg:C.white, sub:C.onPrimary2, hlBg:C.white, hlFg:C.primary, logo:C.white,   box:C.white, boxLine:C.white,  boxText:C.ink2 },
+  white:   { bg:C.white,   fg:C.ink,   sub:C.ink2,       hlBg:C.primary, hlFg:C.white, logo:C.primary, box:C.white, boxLine:C.line,   boxText:C.ink2 },
+  dark:    { bg:C.ink,     fg:C.white, sub:C.darkSub,    hlBg:C.primary, hlFg:C.white, logo:C.white,   box:C.white, boxLine:C.white,  boxText:C.ink2 },
+};
+const FORMATS = { feed:{ w:1080, h:1350, top:88, bottom:88, title:116, body:44 }, story:{ w:1080, h:1920, top:250, bottom:300, title:150, body:54 } };
+const SIDE = 88;
+const FONT = "'SS3'";
+
+const state = { tpl:0, fmt:'feed', bg:'primary', tag:'', title:'', body:'', foot1:FOOT[0], foot2:FOOT[1], brandImg:null };
+const $ = (id) => document.getElementById(id);
+
+// ---------- recursos ----------
+const logoCache = {};
+function appLogo(color) {
+  if (!logoCache[color]) {
+    const img = new Image();
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(LOGO_SVG.split('{C}').join(color));
+    logoCache[color] = img.decode().then(() => img);
+  }
+  return logoCache[color];
+}
+const fontsReady = Promise.all([
+  document.fonts.load(`700 100px ${FONT}`, 'Aá'), document.fonts.load(`600 100px ${FONT}`, 'Aá'), document.fonts.load(`400 100px ${FONT}`, 'Aá'),
+]).then(() => document.fonts.ready);
+
+// ---------- texto ----------
+// Divide el título en palabras, marcando las que van dentro de *asteriscos*.
+function parseTitle(src) {
+  const words = []; let hl = false;
+  src.replace(/\r/g, '').split('\n').forEach((line, li) => {
+    if (li > 0) words.push({ br:true });
+    let buf = '';
+    const flush = () => { buf.split(/ +/).forEach((w) => { if (w) words.push({ t:w, hl }); }); buf = ''; };
+    for (const ch of line) { if (ch === '*') { flush(); hl = !hl; } else buf += ch; }
+    flush();
+  });
+  return words;
+}
+function wrapRuns(ctx, words, maxW, padX) {
+  const space = ctx.measureText(' ').width;
+  const lines = []; let line = []; let x = 0;
+  for (const w of words) {
+    if (w.br) { lines.push(line); line = []; x = 0; continue; }
+    const ww = ctx.measureText(w.t).width;
+    const prev = line[line.length - 1];
+    // Donde empieza o termina un resaltado sumamos el margen del bloque, para que no pise la palabra vecina.
+    const gap = prev ? space + (prev.hl !== w.hl ? padX : 0) : (w.hl ? padX : 0);
+    const end = (w.hl ? padX : 0);
+    if (line.length && x + gap + ww + end > maxW) { lines.push(line); line = []; x = w.hl ? padX : 0; }
+    else x += gap;
+    line.push({ ...w, x, w:ww }); x += ww;
+  }
+  if (line.length) lines.push(line);
+  return lines.filter((l, i, a) => l.length || (i > 0 && i < a.length - 1));
+}
+function wrapPlain(ctx, text, maxW) {
+  const out = [];
+  text.replace(/\r/g, '').split('\n').forEach((para) => {
+    let cur = '';
+    para.split(/ +/).forEach((w) => { if (!w) return; const t = cur ? cur + ' ' + w : w; if (cur && ctx.measureText(t).width > maxW) { out.push(cur); cur = w; } else cur = t; });
+    out.push(cur);
+  });
+  while (out.length && !out[out.length - 1]) out.pop();
+  return out;
+}
+const tooWide = (ctx, words, maxW, padX) => words.some((w) => !w.br && ctx.measureText(w.t).width + (w.hl ? 2 * padX : 0) > maxW);
+
+function rrect(ctx, x, y, w, h, r) { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); }
+
+// ---------- dibujo ----------
+async function draw(canvas, fmtKey) {
+  await fontsReady;
+  const F = FORMATS[fmtKey]; const T = THEMES[state.bg];
+  const tpl = TEMPLATES[state.tpl];
+  canvas.width = F.w; canvas.height = F.h;
+  const ctx = canvas.getContext('2d');
+  const maxW = F.w - SIDE * 2;
+  const k = F.title / 116; // escala general: la historia usa todo un poco más grande
+
+  ctx.fillStyle = T.bg; ctx.fillRect(0, 0, F.w, F.h);
+  ctx.textBaseline = 'alphabetic'; ctx.letterSpacing = '0px';
+
+  // --- medidas de cada bloque ---
+  // Encabezado: píldora + web
+  const tagTxt = state.tag.trim().toUpperCase();
+  const tagSize = Math.round(28 * k); const tagPadX = Math.round(26 * k); const tagH = Math.round(64 * k);
+  const headH = tagH;
+  // Pie: logo de la app + dos líneas
+  const logoH = Math.round(66 * k);
+  const f1 = Math.round(34 * k), f2 = Math.round(30 * k);
+  const footH = Math.max(logoH, Math.round(f1 * 1.2 + f2 * 1.25));
+  // Texto
+  const bodySize = F.body; const bodyLH = Math.round(bodySize * 1.35);
+  ctx.font = `400 ${bodySize}px ${FONT}`;
+  const bodyLines = state.body.trim() ? wrapPlain(ctx, state.body.trim(), maxW) : [];
+  const bodyH = bodyLines.length * bodyLH;
+  // Recuadro del logo de la marca
+  const hasBox = !!tpl.brand;
+  const boxW = Math.round(440 * k), boxH = Math.round(220 * k);
+  // Espacios mínimos entre bloques
+  const minGap = Math.round(48 * k); const innerGap = Math.round(36 * k);
+
+  // --- título: se achica solo hasta que entra ---
+  const words = parseTitle(state.title.trim());
+  const nBlocks = 2 + (words.length || bodyLines.length ? 1 : 0) + (hasBox ? 1 : 0);
+  const avail = F.h - F.top - F.bottom - headH - footH - (nBlocks - 1) * minGap - (hasBox ? boxH : 0);
+  let size = F.title, lines = [], lh = 0, padX = 0;
+  for (; size >= 40; size -= 2) {
+    ctx.font = `700 ${size}px ${FONT}`;
+    padX = Math.round(size * 0.16); lh = Math.round(size * 1.14);
+    if (tooWide(ctx, words, maxW, padX)) continue;
+    lines = words.length ? wrapRuns(ctx, words, maxW, padX) : [];
+    const h = lines.length * lh + (lines.length && bodyH ? innerGap : 0) + bodyH;
+    if (h <= avail) break;
+  }
+  const titleH = lines.length * lh;
+  const contentH = titleH + (titleH && bodyH ? innerGap : 0) + bodyH;
+
+  // --- reparto vertical con el mismo espacio entre bloques ---
+  const blocks = [{ k:'head', h:headH }];
+  if (contentH) blocks.push({ k:'content', h:contentH });
+  if (hasBox) blocks.push({ k:'box', h:boxH });
+  blocks.push({ k:'foot', h:footH });
+  const free = F.h - F.top - F.bottom - blocks.reduce((s, b) => s + b.h, 0);
+  const gap = blocks.length > 1 ? Math.max(minGap, free / (blocks.length - 1)) : 0;
+  let y = F.top; const pos = {};
+  blocks.forEach((b) => { pos[b.k] = y; y += b.h + gap; });
+  pos.foot = F.h - F.bottom - footH; // el pie siempre pegado abajo
+
+  // --- encabezado ---
+  const hy = pos.head;
+  if (tagTxt) {
+    ctx.font = `600 ${tagSize}px ${FONT}`; ctx.letterSpacing = `${Math.round(2.5 * k)}px`;
+    const tw = ctx.measureText(tagTxt).width;
+    const bw = 3 * k;
+    rrect(ctx, SIDE + bw / 2, hy + bw / 2, tw + tagPadX * 2 - bw, tagH - bw, tagH / 2);
+    ctx.lineWidth = bw; ctx.strokeStyle = T.fg; ctx.stroke();
+    ctx.fillStyle = T.fg; ctx.textAlign = 'left';
+    ctx.fillText(tagTxt, SIDE + tagPadX, hy + tagH / 2 + tagSize * 0.35);
+    ctx.letterSpacing = '0px';
+  }
+  ctx.font = `600 ${Math.round(30 * k)}px ${FONT}`; ctx.fillStyle = T.sub; ctx.textAlign = 'right';
+  ctx.fillText(WEB, F.w - SIDE, hy + tagH / 2 + Math.round(30 * k) * 0.35);
+  ctx.textAlign = 'left';
+
+  // --- título con bloques resaltados ---
+  if (contentH) {
+    let ty = pos.content;
+    ctx.font = `700 ${size}px ${FONT}`;
+    const m = ctx.measureText('ÁHgjp');
+    const capTop = ctx.measureText('H').actualBoundingBoxAscent;
+    const rh = Math.round(size * 1.04); // el bloque es más bajo que el interlineado: nunca toca la línea de arriba
+    const r = Math.round(size * 0.18);
+    for (const line of lines) {
+      const top = ty + (lh - rh) / 2;
+      const baseline = top + rh / 2 + capTop / 2 + size * 0.02;
+      // bloques: tramos seguidos de palabras resaltadas en la misma línea
+      for (let i = 0; i < line.length; i++) {
+        if (!line[i].hl) continue;
+        let j = i; while (j + 1 < line.length && line[j + 1].hl) j++;
+        const x0 = SIDE + line[i].x - padX, x1 = SIDE + line[j].x + line[j].w + padX;
+        ctx.fillStyle = T.hlBg; rrect(ctx, x0, top, x1 - x0, rh, r); ctx.fill();
+        i = j;
+      }
+      for (const w of line) { ctx.fillStyle = w.hl ? T.hlFg : T.fg; ctx.fillText(w.t, SIDE + w.x, baseline); }
+      ty += lh;
+    }
+    void m;
+    if (bodyH) {
+      let by = pos.content + titleH + (titleH ? innerGap : 0);
+      ctx.font = `400 ${bodySize}px ${FONT}`; ctx.fillStyle = T.sub;
+      for (const l of bodyLines) { ctx.fillText(l, SIDE, by + bodySize * 0.95); by += bodyLH; }
+    }
+  }
+
+  // --- recuadro del logo de la marca ---
+  if (hasBox) {
+    const bx = SIDE, by = pos.box;
+    ctx.fillStyle = T.box; rrect(ctx, bx, by, boxW, boxH, 28 * k); ctx.fill();
+    ctx.lineWidth = 3 * k; ctx.strokeStyle = T.boxLine; rrect(ctx, bx + 1.5 * k, by + 1.5 * k, boxW - 3 * k, boxH - 3 * k, 27 * k); ctx.stroke();
+    if (state.brandImg) {
+      const pad = Math.round(30 * k);
+      // Un SVG sin medidas propias llega con 0×0: lo tratamos como 2:1.
+      const iw = state.brandImg.naturalWidth || state.brandImg.width || 400, ih = state.brandImg.naturalHeight || state.brandImg.height || 200;
+      const s = Math.min((boxW - pad * 2) / iw, (boxH - pad * 2) / ih);
+      const dw = iw * s, dh = ih * s;
+      ctx.drawImage(state.brandImg, bx + (boxW - dw) / 2, by + (boxH - dh) / 2, dw, dh);
+    } else {
+      ctx.font = `600 ${Math.round(28 * k)}px ${FONT}`; ctx.fillStyle = T.boxText; ctx.textAlign = 'center';
+      ctx.fillText('Logo de la marca', bx + boxW / 2, by + boxH / 2 + Math.round(28 * k) * 0.35);
+      ctx.textAlign = 'left';
+    }
+  }
+
+  // --- pie ---
+  const fy = pos.foot;
+  const logo = await appLogo(T.logo);
+  // El logo se achica si no le deja lugar al pie (con 48 px de aire entre los dos).
+  ctx.font = `700 ${f1}px ${FONT}`; const tw1 = ctx.measureText(state.foot1).width;
+  ctx.font = `400 ${f2}px ${FONT}`; const tw2 = ctx.measureText(state.foot2).width;
+  const ratio = logo.naturalWidth / logo.naturalHeight;
+  const lh2 = Math.max(32, Math.min(logoH, (maxW - Math.max(tw1, tw2) - 48 * k) / ratio));
+  ctx.drawImage(logo, SIDE, fy + (footH - lh2) / 2, lh2 * ratio, lh2);
+  ctx.textAlign = 'right';
+  const textBlock = f1 * 1.2 + f2 * 1.25;
+  const ty0 = fy + (footH - textBlock) / 2;
+  ctx.font = `700 ${f1}px ${FONT}`; ctx.fillStyle = T.fg; ctx.fillText(state.foot1, F.w - SIDE, ty0 + f1 * 0.95);
+  ctx.font = `400 ${f2}px ${FONT}`; ctx.fillStyle = T.sub; ctx.fillText(state.foot2, F.w - SIDE, ty0 + f1 * 1.2 + f2 * 0.95);
+  ctx.textAlign = 'left';
+  return { titleSize: size };
+}
+
+// ---------- interfaz ----------
+const cv = $('cv');
+let drawing = Promise.resolve();
+function render() {
+  drawing = drawing.then(() => draw(cv, state.fmt)).then((info) => {
+    const F = FORMATS[state.fmt];
+    $('meta').textContent = `${F.w} × ${F.h} px` + (info.titleSize < F.title ? ` · título achicado a ${info.titleSize} px para que entre` : '');
+  }).catch((e) => { $('status').textContent = 'Error: ' + e.message; });
+  return drawing;
+}
+function loadTemplate(i) {
+  state.tpl = i; const t = TEMPLATES[i];
+  state.tag = t.tag; state.title = t.title; state.body = t.body;
+  $('f-tag').value = t.tag; $('f-title').value = t.title; $('f-body').value = t.body;
+  $('brand-wrap').hidden = !t.brand;
+  render();
+}
+$('tpl').innerHTML = TEMPLATES.map((t, i) => `<label><input type="radio" name="tpl" value="${i}"${i === 0 ? ' checked' : ''}><span>${i + 1}. ${t.name}</span></label>`).join('');
+document.querySelectorAll('input[name=tpl]').forEach((r) => r.addEventListener('change', () => loadTemplate(+r.value)));
+document.querySelectorAll('input[name=fmt]').forEach((r) => r.addEventListener('change', () => { state.fmt = r.value; render(); }));
+document.querySelectorAll('input[name=bg]').forEach((r) => r.addEventListener('change', () => { state.bg = r.value; render(); }));
+[['f-tag','tag'],['f-title','title'],['f-body','body'],['f-foot1','foot1'],['f-foot2','foot2']].forEach(([id, k]) => $(id).addEventListener('input', (e) => { state[k] = e.target.value; render(); }));
+$('f-foot1').value = state.foot1; $('f-foot2').value = state.foot2;
+
+$('f-brand').addEventListener('change', (e) => {
+  const f = e.target.files[0]; if (!f) return;
+  const rd = new FileReader();
+  rd.onload = () => { const img = new Image(); img.onload = () => { state.brandImg = img; $('b-brand-clear').disabled = false; render(); }; img.src = rd.result; };
+  rd.readAsDataURL(f);
+});
+$('b-brand-clear').addEventListener('click', () => { state.brandImg = null; $('f-brand').value = ''; $('b-brand-clear').disabled = true; $('f-brand').focus(); render(); });
+
+const slug = () => (TEMPLATES[state.tpl].id + '-' + state.bg);
+function download(canvas, name) {
+  return new Promise((res) => canvas.toBlob((blob) => {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000); res();
+  }, 'image/png'));
+}
+$('b-png').addEventListener('click', async () => {
+  await render(); const F = FORMATS[state.fmt];
+  await download(cv, `trivia-catolica-${slug()}-${state.fmt}-${F.w}x${F.h}.png`);
+  $('status').textContent = 'PNG descargado.';
+});
+$('b-both').addEventListener('click', async () => {
+  const b = $('b-both'); b.disabled = true;
+  try {
+    for (const k of ['feed', 'story']) {
+      const c = document.createElement('canvas'); await draw(c, k); const F = FORMATS[k];
+      await download(c, `trivia-catolica-${slug()}-${k}-${F.w}x${F.h}.png`);
+      await new Promise((r) => setTimeout(r, 400));
+    }
+    $('status').textContent = 'Feed e historia descargados.';
+  } catch (e) { $('status').textContent = 'Error: ' + e.message; }
+  b.disabled = false;
+});
+
+window.__flyer = { state, draw, render, loadTemplate, THEMES, FORMATS };
+loadTemplate(0);
+</script>
+</body>
+</html>

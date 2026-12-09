@@ -12,6 +12,7 @@ import {
 } from 'phosphor-react-native';
 import { useCallback, useMemo, useState } from 'react';
 import {
+  Linking,
   Modal,
   Pressable,
   RefreshControl,
@@ -24,6 +25,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { PAYWALL_ENABLED } from '@/constants/features';
+import { COMMUNITY_RULES_URL } from '@/constants/links';
 import { LIENZO } from '@/constants/theme';
 import { useGameStore } from '@/store/useGameStore';
 import type { Community } from '@/types/trivia';
@@ -37,6 +39,8 @@ export default function CommunitiesScreen() {
   const createCommunity = useGameStore((s) => s.createCommunity);
   const joinCommunity = useGameStore((s) => s.joinCommunity);
   const joinCommunityByCode = useGameStore((s) => s.joinCommunityByCode);
+  const blockedUserIds = useGameStore((s) => s.blockedUserIds);
+  const hiddenCommunityIds = useGameStore((s) => s.hiddenCommunityIds);
 
   const [tab, setTab] = useState<'mine' | 'public'>('mine');
   const [refreshing, setRefreshing] = useState(false);
@@ -46,7 +50,7 @@ export default function CommunitiesScreen() {
   const [codeMessage, setCodeMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [joiningCode, setJoiningCode] = useState(false);
 
-  // Modal de creación de sala (Pro)
+  // Modal de creación de sala
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [newName, setNewName] = useState('');
   const [newDesc, setNewDesc] = useState('');
@@ -67,14 +71,23 @@ export default function CommunitiesScreen() {
 
   const joinedSet = useMemo(() => new Set(joinedCommunityIds), [joinedCommunityIds]);
 
+  // Salas denunciadas por el usuario o creadas por alguien que bloqueó: no se muestran.
+  const visibleCommunities = useMemo(() => {
+    const blocked = new Set(blockedUserIds);
+    const hidden = new Set(hiddenCommunityIds);
+    return communities.filter(
+      (c) => !hidden.has(c.id) && !(c.ownerId && blocked.has(c.ownerId))
+    );
+  }, [communities, blockedUserIds, hiddenCommunityIds]);
+
   const myRooms = useMemo(
-    () => communities.filter((c) => joinedSet.has(c.id) || c.ownerId === profile.id),
-    [communities, joinedSet, profile.id]
+    () => visibleCommunities.filter((c) => joinedSet.has(c.id) || c.ownerId === profile.id),
+    [visibleCommunities, joinedSet, profile.id]
   );
 
   const publicRooms = useMemo(
-    () => communities.filter((c) => !c.isPrivate),
-    [communities]
+    () => visibleCommunities.filter((c) => !c.isPrivate),
+    [visibleCommunities]
   );
 
   const handlePressCreate = () => {
@@ -164,7 +177,7 @@ export default function CommunitiesScreen() {
           >
             <PlusIcon size={16} color={LIENZO.color.primaryInk} weight="bold" />
             <Text style={styles.createBtnText}>Crear sala</Text>
-            {!profile.isPremium ? (
+            {PAYWALL_ENABLED && !profile.isPremium ? (
               <CrownIcon size={14} color={LIENZO.color.goldInk} weight="duotone" />
             ) : null}
           </Pressable>
@@ -327,7 +340,7 @@ export default function CommunitiesScreen() {
         )}
       </ScrollView>
 
-      {/* Modal para crear comunidad (Pro) */}
+      {/* Modal para crear comunidad */}
       <Modal
         visible={showCreateModal}
         transparent
@@ -349,7 +362,7 @@ export default function CommunitiesScreen() {
             </View>
 
             <Text style={styles.modalSub}>
-              Como creador Pro vas a poder publicar avisos y compartir quizzes en el foro; los
+              Como creador vas a poder publicar avisos y compartir quizzes en el foro; los
               miembros suman a la racha grupal y reaccionan con emojis.
             </Text>
 
@@ -436,6 +449,19 @@ export default function CommunitiesScreen() {
                 {creating ? 'Creando sala…' : 'Crear comunidad'}
               </Text>
             </Pressable>
+
+            <Text style={styles.rulesText}>
+              Al crear la sala aceptás las{' '}
+              <Text
+                style={styles.rulesLink}
+                onPress={() => void Linking.openURL(COMMUNITY_RULES_URL)}
+                accessibilityRole="link"
+              >
+                normas de la comunidad
+              </Text>
+              . No se tolera contenido ofensivo ni abusivo: cualquier persona puede denunciarlo y
+              lo revisamos en menos de 24 horas.
+            </Text>
           </View>
         </View>
       </Modal>
@@ -673,6 +699,15 @@ const styles = StyleSheet.create({
     height: 40,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  rulesText: {
+    ...LIENZO.type.caption,
+    color: LIENZO.color.ink2,
+    textAlign: 'center',
+  },
+  rulesLink: {
+    color: LIENZO.color.primaryInk,
+    textDecorationLine: 'underline',
   },
   modalSub: {
     ...LIENZO.type.caption,

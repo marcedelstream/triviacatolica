@@ -9,15 +9,26 @@ import {
   ShieldCheckIcon,
   XIcon,
 } from 'phosphor-react-native';
-import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { ScreenFrame } from '@/components/ScreenFrame';
 import { DAILY_FREE_QUIZZES_LIMIT } from '@/constants/features';
 import { LIENZO } from '@/constants/theme';
 import { MAX_HEARTS } from '@/data/localSeed';
-import { purchasePlan, type SubscriptionPlan } from '@/lib/revenuecat';
+import {
+  getPlanPrices,
+  purchasePlan,
+  restorePurchases,
+  type PlanPrice,
+  type SubscriptionPlan,
+} from '@/lib/revenuecat';
 import { useGameStore } from '@/store/useGameStore';
+
+const TERMS_URL = 'https://triviacatolica.com/terminos';
+const PRIVACY_URL = 'https://triviacatolica.com/privacidad';
+// Precios de referencia mientras la tienda no responde (o en web).
+const FALLBACK: Record<SubscriptionPlan, string> = { annual: 'USD 19,99', monthly: 'USD 2,99' };
 
 export default function PaywallScreen() {
   const router = useRouter();
@@ -28,6 +39,37 @@ export default function PaywallScreen() {
 
   const [selectedPlan, setSelectedPlan] = useState<SubscriptionPlan>('annual');
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<'buy' | 'restore' | null>(null);
+  const [prices, setPrices] = useState<Partial<Record<SubscriptionPlan, PlanPrice>> | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void getPlanPrices().then((p) => {
+      if (active) setPrices(p);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const annual = prices?.annual;
+  const monthly = prices?.monthly;
+  const annualPrice = annual?.priceString ?? FALLBACK.annual;
+  const monthlyPrice = monthly?.priceString ?? FALLBACK.monthly;
+  const savePct =
+    annual && monthly && annual.currencyCode === monthly.currencyCode && monthly.price > 0
+      ? Math.round((1 - annual.price / (monthly.price * 12)) * 100)
+      : 44;
+  const annualPerMonth =
+    annual && annual.price > 0
+      ? new Intl.NumberFormat('es', { style: 'currency', currency: annual.currencyCode }).format(
+          Math.floor((annual.price / 12) * 100) / 100
+        )
+      : 'USD 1,66';
+  const selected = selectedPlan === 'annual' ? annual : monthly;
+  const trial = selected?.freeTrial ?? (prices ? null : selectedPlan === 'annual' ? '7 días gratis' : null);
+  const store = Platform.OS === 'ios' ? 'App Store' : 'Google Play';
 
   const headline =
     reason === 'daily_limit'
@@ -46,10 +88,28 @@ export default function PaywallScreen() {
       : 'Acompañá el proyecto y accedé a toda la formación sin límites diarios ni de vidas.';
 
   const handleActivatePro = async () => {
+    setError(null);
+    setBusy('buy');
     const res = await purchasePlan(selectedPlan);
+    setBusy(null);
     if (res.success) {
       setPremiumDemo(true);
       setFeedback('¡Plan Pro activado! Ya tenés quizzes ilimitados, vidas infinitas y repaso de errores.');
+    } else if (!res.cancelled) {
+      setError(res.message);
+    }
+  };
+
+  const handleRestore = async () => {
+    setError(null);
+    setBusy('restore');
+    const res = await restorePurchases();
+    setBusy(null);
+    if (res.restored) {
+      setPremiumDemo(true);
+      setFeedback(res.message);
+    } else {
+      setError(res.message);
     }
   };
 
@@ -143,11 +203,14 @@ export default function PaywallScreen() {
             <View style={styles.planHead}>
               <Text style={styles.planName}>Plan Anual</Text>
               <View style={styles.saveChip}>
-                <Text style={styles.saveChipText}>Ahorrá 45%</Text>
+                <Text style={styles.saveChipText}>Ahorrá {savePct}%</Text>
               </View>
             </View>
-            <Text style={styles.planPrice}>USD 19,99 / año</Text>
-            <Text style={styles.planSub}>Equivale a USD 1,66 por mes · 7 días gratis</Text>
+            <Text style={styles.planPrice}>{annualPrice} / año</Text>
+            <Text style={styles.planSub}>
+              Equivale a {annualPerMonth} por mes
+              {annual?.freeTrial || !prices ? ` · ${annual?.freeTrial ?? '7 días gratis'}` : ''}
+            </Text>
           </Pressable>
 
           <Pressable
@@ -162,10 +225,16 @@ export default function PaywallScreen() {
             <View style={styles.planHead}>
               <Text style={styles.planName}>Plan Mensual</Text>
             </View>
-            <Text style={styles.planPrice}>USD 2,99 / mes</Text>
+            <Text style={styles.planPrice}>{monthlyPrice} / mes</Text>
             <Text style={styles.planSub}>Cancelás cuando quieras desde tu tienda</Text>
           </Pressable>
         </View>
+
+        {error ? (
+          <View style={styles.errorBox}>
+            <Text style={styles.errorText}>{error}</Text>
+          </View>
+        ) : null}
 
         {feedback ? (
           <View style={styles.feedbackBox}>
@@ -187,29 +256,49 @@ export default function PaywallScreen() {
             >
               <Text style={styles.primaryBtnText}>Seguir jugando</Text>
             </Pressable>
-            <Pressable
-              onPress={() => {
-                setPremiumDemo(false);
-                setFeedback(null);
-              }}
-              style={styles.secondaryBtn}
-              accessibilityRole="button"
-            >
-              <Text style={styles.secondaryBtnText}>Volver a plan gratuito (prueba)</Text>
-            </Pressable>
+            {__DEV__ ? (
+              <Pressable
+                onPress={() => {
+                  setPremiumDemo(false);
+                  setFeedback(null);
+                }}
+                style={styles.secondaryBtn}
+                accessibilityRole="button"
+              >
+                <Text style={styles.secondaryBtnText}>Volver a plan gratuito (solo desarrollo)</Text>
+              </Pressable>
+            ) : null}
           </View>
         ) : (
           <View style={styles.activeActions}>
             <Pressable
               onPress={() => void handleActivatePro()}
-              style={({ pressed }) => [styles.primaryBtn, pressed && styles.pressed]}
+              disabled={busy !== null}
+              style={({ pressed }) => [styles.primaryBtn, (pressed || busy) && styles.pressed]}
               accessibilityRole="button"
+              accessibilityState={{ busy: busy === 'buy' }}
             >
-              <CrownIcon size={20} color={LIENZO.color.onPrimary} weight="duotone" />
-              <Text style={styles.primaryBtnText}>Activar Plan Pro (simulación prueba)</Text>
+              {busy === 'buy' ? (
+                <ActivityIndicator color={LIENZO.color.onPrimary} />
+              ) : (
+                <CrownIcon size={20} color={LIENZO.color.onPrimary} weight="duotone" />
+              )}
+              <Text style={styles.primaryBtnText}>
+                {trial ? `Empezar ${trial}` : 'Suscribirme al Plan Pro'}
+              </Text>
             </Pressable>
 
-            {reason === 'hearts' ? (
+            <Pressable
+              onPress={() => void handleRestore()}
+              disabled={busy !== null}
+              style={({ pressed }) => [styles.secondaryBtn, pressed && styles.pressed]}
+              accessibilityRole="button"
+            >
+              {busy === 'restore' ? <ActivityIndicator color={LIENZO.color.ink} /> : null}
+              <Text style={styles.secondaryBtnText}>Restaurar compras</Text>
+            </Pressable>
+
+            {__DEV__ && reason === 'hearts' ? (
               <Pressable
                 onPress={() => {
                   refillHeartsNow();
@@ -220,7 +309,7 @@ export default function PaywallScreen() {
               >
                 <HeartIcon size={18} color={LIENZO.color.danger} weight="duotone" />
                 <Text style={styles.secondaryBtnText}>
-                  Recargar {MAX_HEARTS} vidas (modo prueba)
+                  Recargar {MAX_HEARTS} vidas (solo desarrollo)
                 </Text>
               </Pressable>
             ) : null}
@@ -236,9 +325,21 @@ export default function PaywallScreen() {
         )}
 
         <Text style={styles.footnote}>
-          Modo prueba activo para testers: al conectar RevenueCat este botón abrirá el pago real de
-          Google Play / App Store.
+          {trial
+            ? `Después de los ${trial.replace(' gratis', '')} de prueba se cobra ${selectedPlan === 'annual' ? `${annualPrice} por año` : `${monthlyPrice} por mes`}. `
+            : `Se cobra ${selectedPlan === 'annual' ? `${annualPrice} por año` : `${monthlyPrice} por mes`} a tu cuenta de ${store}. `}
+          La suscripción se renueva sola salvo que la canceles al menos 24 horas antes de que termine
+          el período. Podés administrarla o cancelarla en los ajustes de tu cuenta de {store}.
         </Text>
+        <View style={styles.legalRow}>
+          <Pressable onPress={() => void Linking.openURL(TERMS_URL)} accessibilityRole="link" style={styles.legalLink}>
+            <Text style={styles.legalText}>Términos de uso</Text>
+          </Pressable>
+          <Text style={styles.footnote}>·</Text>
+          <Pressable onPress={() => void Linking.openURL(PRIVACY_URL)} accessibilityRole="link" style={styles.legalLink}>
+            <Text style={styles.legalText}>Política de privacidad</Text>
+          </Pressable>
+        </View>
       </ScrollView>
     </ScreenFrame>
   );
@@ -423,6 +524,31 @@ const styles = StyleSheet.create({
   },
   pressed: {
     opacity: 0.9,
+  },
+  errorBox: {
+    backgroundColor: LIENZO.color.dangerSoft,
+    borderRadius: LIENZO.radius.icon,
+    padding: LIENZO.space.md,
+  },
+  errorText: {
+    ...LIENZO.type.smallSemiBold,
+    color: LIENZO.color.danger,
+  },
+  legalRow: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 4,
+  },
+  legalLink: {
+    minHeight: 44,
+    justifyContent: 'center',
+    paddingHorizontal: 6,
+  },
+  legalText: {
+    ...LIENZO.type.smallSemiBold,
+    color: LIENZO.color.primaryInk,
+    textDecorationLine: 'underline',
   },
   footnote: {
     ...LIENZO.type.caption,

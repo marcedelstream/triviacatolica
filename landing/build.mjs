@@ -216,8 +216,8 @@ for (const l of LANGS) {
 const legal = fs.existsSync(path.join(ROOT, 'src/legal.json')) ? JSON.parse(read('src/legal.json')) : [];
 const legalCss = legal.length ? read('src/legal.css') : '';
 const LEGAL_UI = {
-  es: { updated: 'Última actualización: 19 de noviembre de 2026', eyebrow: 'Información legal', home: 'Volver al inicio' },
-  en: { updated: 'Last updated: November 19, 2026', eyebrow: 'Legal information', home: 'Back to home' }
+  es: { updated: 'Última actualización: 9 de diciembre de 2026', eyebrow: 'Información legal', home: 'Volver al inicio' },
+  en: { updated: 'Last updated: December 9, 2026', eyebrow: 'Legal information', home: 'Back to home' }
 };
 const mark = read('src/og/marca-azul-web.svg').trim().replace('<svg ', '<svg aria-hidden="true" ');
 

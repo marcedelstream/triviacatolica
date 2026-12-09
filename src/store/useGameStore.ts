@@ -26,7 +26,7 @@ import {
 } from '@/data/localSeed';
 import { LOCAL_VATICAN_NEWS } from '@/data/vaticanNewsSeed';
 import type { AppLanguage } from '@/i18n/translations';
-import { initRevenueCat } from '@/lib/revenuecat';
+import { getActiveEntitlement, initRevenueCat, isRevenueCatConfigured } from '@/lib/revenuecat';
 import {
   deleteOwnAccount,
   ensureAnonymousSession,
@@ -39,13 +39,19 @@ import {
 import {
   LOCAL_SEED_COMMUNITIES,
   LOCAL_SEED_COMMUNITY_POSTS,
+  type ContentReportReason,
   createCommunityRemote,
+  deleteCommunityPostRemote,
+  type BlockedUser,
+  fetchBlockedUsersRemote,
   fetchCommunitiesRemote,
   fetchCommunityPostsRemote,
   findCommunityByCodeRemote,
   joinCommunityRemote,
   publishCommunityPostRemote,
   recordCommunityStreakRemote,
+  reportContentRemote,
+  setUserBlockedRemote,
   togglePostReactionRemote,
 } from '@/services/communityService';
 import {
@@ -214,6 +220,12 @@ interface GameState {
   communities: Community[];
   joinedCommunityIds: string[];
   communityPostsByRoom: Record<string, CommunityPost[]>;
+  /** Usuarios que este usuario bloqueó: se ocultan sus salas y publicaciones. */
+  blockedUserIds: string[];
+  blockedUsers: BlockedUser[];
+  /** Publicaciones y salas que el usuario denunció: se le ocultan al instante. */
+  hiddenPostIds: string[];
+  hiddenCommunityIds: string[];
   reports: QuestionReport[];
   hasDismissedSoftAuth: boolean;
   hasDismissedCountryPrompt: boolean;
@@ -257,6 +269,16 @@ interface GameState {
     postId: string,
     emoji: CommunityReactionEmoji
   ) => void;
+  reportCommunityContent: (input: {
+    targetType: 'post' | 'community' | 'user';
+    reason: ContentReportReason;
+    post?: CommunityPost;
+    community?: Community;
+    userId?: string | null;
+    username?: string;
+  }) => Promise<boolean>;
+  setUserBlocked: (userId: string, blocked: boolean, username?: string) => Promise<boolean>;
+  deleteCommunityPost: (communityId: string, postId: string) => Promise<boolean>;
   completeRound: (input: RoundCompletionInput) => RoundCompletionResult;
   linkAccount: (
     provider: 'google' | 'apple',
@@ -343,6 +365,10 @@ function freshGuestState() {
     dailyCompletedDate: null,
     dailyQuizzesDate: null,
     dailyQuizzesCount: 0,
+    blockedUserIds: [],
+    blockedUsers: [],
+    hiddenPostIds: [],
+    hiddenCommunityIds: [],
     reports: [],
     hasDismissedSoftAuth: false,
     hasDismissedCountryPrompt: false,
@@ -423,6 +449,19 @@ async function mergeAuthenticatedSession(
     void syncLevelProgressToSupabase(finalUserId, prog);
   }
   void useGameStore.getState().refreshLeaderboard();
+  void syncProEntitlement(finalUserId);
+}
+
+/**
+ * Vincula RevenueCat con la cuenta y, si la tienda dice que tiene el Plan Pro activo,
+ * lo marca en el perfil. Solo activa: no quita un Pro asignado a mano desde el panel.
+ */
+async function syncProEntitlement(userId: string): Promise<void> {
+  await initRevenueCat(userId);
+  if (!isRevenueCatConfigured) return;
+  const active = await getActiveEntitlement();
+  const store = useGameStore.getState();
+  if (active && !store.profile.isPremium) store.setPremiumDemo(true);
 }
 
 export const useGameStore = create<GameState>()(
@@ -453,6 +492,10 @@ export const useGameStore = create<GameState>()(
       communities: LOCAL_SEED_COMMUNITIES,
       joinedCommunityIds: ['55555555-5555-4555-8555-555555555501'],
       communityPostsByRoom: LOCAL_SEED_COMMUNITY_POSTS,
+      blockedUserIds: [],
+      blockedUsers: [],
+      hiddenPostIds: [],
+      hiddenCommunityIds: [],
       reports: [],
       hasDismissedSoftAuth: false,
       hasDismissedCountryPrompt: false,
@@ -473,7 +516,6 @@ export const useGameStore = create<GameState>()(
             loadTodayDailyChallenge(todayKey()),
           ]);
           const recharged = computeRechargedHearts(currentProfile);
-          void initRevenueCat(session.userId);
           void registerPushTokenForUser(session.userId);
 
           // Si ya hay una sesión registrada activa en Supabase, recuperar sus datos remotos
@@ -538,6 +580,7 @@ export const useGameStore = create<GameState>()(
             profile: hydratedProfile,
             levelProgress: hydratedProgress,
           });
+          void syncProEntitlement(session.userId);
 
           // Sincronizar recordatorio diario de racha a las 21:00 (omite hoy si ya jugó hoy)
           void syncStreakReminder({
@@ -689,6 +732,11 @@ export const useGameStore = create<GameState>()(
 
       refreshCommunities: async () => {
         const userId = get().profile.id;
+        if (!get().profile.isAnonymous) {
+          void fetchBlockedUsersRemote(userId).then((list) => {
+            if (list) set({ blockedUsers: list, blockedUserIds: list.map((u) => u.id) });
+          });
+        }
         const res = await fetchCommunitiesRemote(userId);
         if (!res) return;
         const localOwned = get().communities.filter((c) => c.id.startsWith('local-comm-'));
@@ -807,6 +855,72 @@ export const useGameStore = create<GameState>()(
           },
         }));
         return created;
+      },
+
+      reportCommunityContent: async ({ targetType, reason, post, community, userId, username }) => {
+        const me = get().profile;
+        const ok = await reportContentRemote({
+          reporterId: me.id,
+          targetType,
+          postId: post?.id ?? null,
+          communityId: community?.id ?? post?.communityId ?? null,
+          reportedUserId: userId ?? post?.authorId ?? community?.ownerId ?? null,
+          reportedUsername:
+            username ?? post?.authorUsername ?? community?.ownerUsername ?? '',
+          contentSnapshot: post
+            ? post.body
+            : community
+              ? `${community.name}
+${community.description}`
+              : '',
+          reason,
+        });
+        if (!ok) return false;
+        set((state) => ({
+          hiddenPostIds:
+            post && !state.hiddenPostIds.includes(post.id)
+              ? [...state.hiddenPostIds, post.id]
+              : state.hiddenPostIds,
+          hiddenCommunityIds:
+            targetType === 'community' &&
+            community &&
+            !state.hiddenCommunityIds.includes(community.id)
+              ? [...state.hiddenCommunityIds, community.id]
+              : state.hiddenCommunityIds,
+        }));
+        return true;
+      },
+
+      setUserBlocked: async (userId, blocked, username) => {
+        const me = get().profile;
+        if (!userId || userId === me.id) return false;
+        const ok = await setUserBlockedRemote({
+          blockerId: me.id,
+          blockedId: userId,
+          blockedUsername: username,
+          blocked,
+        });
+        if (!ok) return false;
+        set((state) => {
+          const rest = state.blockedUsers.filter((u) => u.id !== userId);
+          const nextUsers = blocked ? [...rest, { id: userId, username: username ?? '' }] : rest;
+          return { blockedUsers: nextUsers, blockedUserIds: nextUsers.map((u) => u.id) };
+        });
+        return true;
+      },
+
+      deleteCommunityPost: async (communityId, postId) => {
+        const ok = await deleteCommunityPostRemote(postId);
+        if (!ok) return false;
+        set((state) => ({
+          communityPostsByRoom: {
+            ...state.communityPostsByRoom,
+            [communityId]: (state.communityPostsByRoom[communityId] ?? []).filter(
+              (p) => p.id !== postId
+            ),
+          },
+        }));
+        return true;
       },
 
       toggleCommunityReaction: (communityId, postId, emoji) => {
@@ -1238,6 +1352,10 @@ export const useGameStore = create<GameState>()(
         communities: state.communities,
         joinedCommunityIds: state.joinedCommunityIds,
         communityPostsByRoom: state.communityPostsByRoom,
+        blockedUserIds: state.blockedUserIds,
+        blockedUsers: state.blockedUsers,
+        hiddenPostIds: state.hiddenPostIds,
+        hiddenCommunityIds: state.hiddenCommunityIds,
         reports: state.reports,
         hasDismissedSoftAuth: state.hasDismissedSoftAuth,
         hasPromptedNotifications: state.hasPromptedNotifications,

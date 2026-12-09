@@ -2,6 +2,7 @@ import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import {
   ArrowLeftIcon,
   ClockIcon,
+  DotsThreeIcon,
   EqualsIcon,
   FlameIcon,
   LightningIcon,
@@ -25,6 +26,11 @@ import {
   View,
 } from 'react-native';
 
+import {
+  ModerationSheet,
+  type ModerationOutcome,
+  type ModerationTarget,
+} from '@/components/ModerationSheet';
 import { ScreenFrame } from '@/components/ScreenFrame';
 import { PAYWALL_ENABLED } from '@/constants/features';
 import { LIENZO } from '@/constants/theme';
@@ -55,6 +61,10 @@ export default function CommunityRoomScreen() {
   const canStartVersus = useGameStore((s) => s.canStartVersus);
   const refreshHearts = useGameStore((s) => s.refreshHearts);
   const refillHeartsNow = useGameStore((s) => s.refillHeartsNow);
+  const blockedUserIds = useGameStore((s) => s.blockedUserIds);
+  const hiddenPostIds = useGameStore((s) => s.hiddenPostIds);
+  const hiddenCommunityIds = useGameStore((s) => s.hiddenCommunityIds);
+  const [moderationTarget, setModerationTarget] = useState<ModerationTarget | null>(null);
 
   const [draft, setDraft] = useState('');
   const [selectedQuiz, setSelectedQuiz] = useState<{ slug: string; title: string } | null>(null);
@@ -64,10 +74,13 @@ export default function CommunityRoomScreen() {
   const [copiedInvite, setCopiedInvite] = useState(false);
 
   const room = useMemo(() => communities.find((c) => c.id === id) ?? null, [communities, id]);
-  const posts = useMemo(
-    () => (id ? communityPostsByRoom[id] ?? [] : []),
-    [communityPostsByRoom, id]
-  );
+  // Se ocultan las publicaciones que el usuario denunció y las de usuarios que bloqueó.
+  const posts = useMemo(() => {
+    const all = id ? communityPostsByRoom[id] ?? [] : [];
+    const blocked = new Set(blockedUserIds);
+    const hidden = new Set(hiddenPostIds);
+    return all.filter((p) => !hidden.has(p.id) && !(p.authorId && blocked.has(p.authorId)));
+  }, [communityPostsByRoom, id, blockedUserIds, hiddenPostIds]);
   const versusById = useMemo(() => {
     const map = new Map<string, VersusMatch>();
     for (const m of versusMatches) {
@@ -90,6 +103,11 @@ export default function CommunityRoomScreen() {
   };
 
   const isOwner = Boolean(room && room.ownerId && room.ownerId === profile.id);
+  const roomIsHidden = Boolean(
+    room &&
+      (hiddenCommunityIds.includes(room.id) ||
+        (room.ownerId && blockedUserIds.includes(room.ownerId)))
+  );
   const selfUsernameLower = profile.username?.trim().toLowerCase() ?? '';
 
   const handleSafeBack = () => {
@@ -97,6 +115,15 @@ export default function CommunityRoomScreen() {
       router.back();
     } else {
       router.replace('/(tabs)/communities');
+    }
+  };
+
+  const handleModerationClose = (outcome: ModerationOutcome) => {
+    const wasRoom = moderationTarget?.kind === 'room';
+    setModerationTarget(null);
+    // Si denunció la sala o bloqueó a su creador, la sala deja de mostrarse: volver al listado.
+    if (wasRoom && (outcome === 'reported' || outcome === 'blocked')) {
+      handleSafeBack();
     }
   };
 
@@ -246,7 +273,26 @@ export default function CommunityRoomScreen() {
             {copiedInvite ? 'Copiado' : room.inviteCode}
           </Text>
         </Pressable>
+
+        {!isOwner ? (
+          <Pressable
+            onPress={() => setModerationTarget({ kind: 'room', room })}
+            style={styles.moreBtn}
+            accessibilityRole="button"
+            accessibilityLabel="Más opciones: denunciar o bloquear"
+          >
+            <DotsThreeIcon size={22} color={LIENZO.color.ink} weight="bold" />
+          </Pressable>
+        ) : null}
       </View>
+
+      {roomIsHidden ? (
+        <View style={styles.hiddenNotice}>
+          <Text style={styles.hiddenNoticeText}>
+            Denunciaste esta sala o bloqueaste a su creador, así que ya no se muestra en tu listado.
+          </Text>
+        </View>
+      ) : null}
 
       <ScrollView
         style={styles.scroll}
@@ -334,6 +380,15 @@ export default function CommunityRoomScreen() {
                   <View style={styles.postHeader}>
                     <Text style={styles.postAuthor}>{post.authorName}</Text>
                     <Text style={styles.postHandle}>@{post.authorUsername}</Text>
+                    <Pressable
+                      onPress={() => setModerationTarget({ kind: 'post', post, room })}
+                      style={styles.postMoreBtn}
+                      hitSlop={8}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Opciones de la publicación de @${post.authorUsername}`}
+                    >
+                      <DotsThreeIcon size={20} color={LIENZO.color.ink2} weight="bold" />
+                    </Pressable>
                   </View>
 
                   <Text style={styles.postBody}>{post.body}</Text>
@@ -633,11 +688,37 @@ export default function CommunityRoomScreen() {
           </Text>
         </View>
       )}
+      {moderationTarget ? (
+        <ModerationSheet target={moderationTarget} onClose={handleModerationClose} />
+      ) : null}
     </ScreenFrame>
   );
 }
 
 const styles = StyleSheet.create({
+  moreBtn: {
+    width: 40,
+    height: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: LIENZO.radius.icon,
+  },
+  hiddenNotice: {
+    backgroundColor: LIENZO.color.dangerSoft,
+    paddingHorizontal: LIENZO.space.xl,
+    paddingVertical: 10,
+  },
+  hiddenNoticeText: {
+    ...LIENZO.type.caption,
+    color: LIENZO.color.danger,
+  },
+  postMoreBtn: {
+    marginLeft: 'auto',
+    width: 32,
+    height: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   topBar: {
     flexDirection: 'row',
     alignItems: 'center',

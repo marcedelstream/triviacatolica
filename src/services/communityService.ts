@@ -445,3 +445,110 @@ export async function recordCommunityStreakRemote(): Promise<void> {
     // Silencioso si Migración 012 aún no se ejecutó
   }
 }
+
+// ---------------------------------------------------------------------------
+// Moderación (Migración 018): denunciar contenido y bloquear usuarios.
+// ---------------------------------------------------------------------------
+
+export type ContentReportReason = 'offensive' | 'spam' | 'harassment' | 'other';
+
+export const CONTENT_REPORT_REASONS: { id: ContentReportReason; label: string }[] = [
+  { id: 'offensive', label: 'Contenido ofensivo o inapropiado' },
+  { id: 'harassment', label: 'Acoso o ataque a una persona' },
+  { id: 'spam', label: 'Spam o publicidad' },
+  { id: 'other', label: 'Otro motivo' },
+];
+
+export async function reportContentRemote(input: {
+  reporterId: string;
+  targetType: 'post' | 'community' | 'user';
+  postId?: string | null;
+  communityId?: string | null;
+  reportedUserId?: string | null;
+  reportedUsername?: string;
+  contentSnapshot?: string;
+  reason: ContentReportReason;
+}): Promise<boolean> {
+  if (!isSupabaseConfigured || !supabase) return true;
+  const isRemoteId = (v?: string | null) =>
+    v && !v.startsWith('local-') ? v : null;
+  try {
+    const { error } = await supabase.from('content_reports').insert({
+      reporter_id: input.reporterId,
+      target_type: input.targetType,
+      post_id: isRemoteId(input.postId),
+      community_id: isRemoteId(input.communityId),
+      reported_user_id: input.reportedUserId ?? null,
+      reported_username: input.reportedUsername ?? '',
+      content_snapshot: (input.contentSnapshot ?? '').slice(0, 2000),
+      reason: input.reason,
+    });
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
+export interface BlockedUser {
+  id: string;
+  username: string;
+}
+
+export async function fetchBlockedUsersRemote(userId: string): Promise<BlockedUser[] | null> {
+  if (!isSupabaseConfigured || !supabase) return null;
+  try {
+    const { data, error } = await supabase
+      .from('user_blocks')
+      .select('blocked_id, blocked_username')
+      .eq('blocker_id', userId);
+    if (error || !data) return null;
+    return data.map((r) => ({
+      id: String(r.blocked_id),
+      username: String(r.blocked_username ?? ''),
+    }));
+  } catch {
+    return null;
+  }
+}
+
+export async function setUserBlockedRemote(input: {
+  blockerId: string;
+  blockedId: string;
+  blockedUsername?: string;
+  blocked: boolean;
+}): Promise<boolean> {
+  if (!isSupabaseConfigured || !supabase) return true;
+  try {
+    if (input.blocked) {
+      const { error } = await supabase
+        .from('user_blocks')
+        .upsert(
+          {
+            blocker_id: input.blockerId,
+            blocked_id: input.blockedId,
+            blocked_username: input.blockedUsername ?? '',
+          },
+          { onConflict: 'blocker_id,blocked_id' }
+        );
+      return !error;
+    }
+    const { error } = await supabase
+      .from('user_blocks')
+      .delete()
+      .eq('blocker_id', input.blockerId)
+      .eq('blocked_id', input.blockedId);
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
+export async function deleteCommunityPostRemote(postId: string): Promise<boolean> {
+  if (!isSupabaseConfigured || !supabase || postId.startsWith('local-post-')) return true;
+  try {
+    const { error } = await supabase.from('community_posts').delete().eq('id', postId);
+    return !error;
+  } catch {
+    return false;
+  }
+}
