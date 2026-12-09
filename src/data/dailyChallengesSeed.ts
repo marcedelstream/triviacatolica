@@ -1,3 +1,4 @@
+import { DAILY_CHALLENGES_DEC_2026 } from '@/data/dailyChallengesDec2026';
 import type { DailyChallenge } from '@/types/trivia';
 
 const TOPIC_AT = '11111111-1111-4111-8111-111111111101';
@@ -1219,4 +1220,5 @@ export const LOCAL_DAILY_CHALLENGES: DailyChallenge[] = [
       },
     ],
   },
+  ...DAILY_CHALLENGES_DEC_2026,
 ];
