@@ -28,7 +28,7 @@
         "CFBundleDisplayName": "Trivia Católica",
         "ITSAppUsesNonExemptEncryption": false
       },
-      "buildNumber": "2"
+      "buildNumber": "3"
     },
     "android": {
       "package": "com.triviacatolica.app",
