@@ -554,3 +554,128 @@ tr:last-child td {
     grid-template-columns: 1fr;
   }
 }
+
+/* Módulo Código y Parroquias */
+.subtabs {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+
+.code-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 10px;
+  background: var(--gold-soft);
+  border: 1px solid var(--gold);
+  color: var(--gold-ink);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-weight: 700;
+  font-size: 14px;
+  letter-spacing: 0.08em;
+}
+
+.ai-box {
+  border: 1.5px solid var(--primary);
+  background: var(--primary-soft);
+  border-radius: var(--radius-card);
+  padding: 16px;
+  margin-bottom: 18px;
+}
+
+.ai-box-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  color: var(--primary-ink);
+  margin-bottom: 10px;
+}
+
+.question-editor-card {
+  border: 1.5px solid var(--line);
+  border-radius: var(--radius-card);
+  padding: 14px;
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.question-editor-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.option-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.option-radio {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--success);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.qr-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 12px;
+  padding: 12px 0;
+}
+
+.qr-frame {
+  padding: 16px;
+  border: 1.5px solid var(--line);
+  border-radius: var(--radius-block);
+  background: #ffffff;
+}
+
+.qr-code-giant {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 40px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: var(--ink);
+  background: var(--gold-soft);
+  border: 1.5px solid var(--gold);
+  border-radius: var(--radius-card);
+  padding: 10px 24px;
+}
+
+.qr-link-box {
+  font-size: 14px;
+  color: var(--primary-ink);
+  background: var(--primary-soft);
+  padding: 8px 14px;
+  border-radius: 10px;
+  word-break: break-all;
+}
+
+@media print {
+  .sidebar,
+  .no-print {
+    display: none !important;
+  }
+  .modal-backdrop {
+    position: static;
+    background: #ffffff;
+    padding: 0;
+  }
+  .modal-panel {
+    border: none;
+    max-width: 100%;
+    max-height: none;
+  }
+}

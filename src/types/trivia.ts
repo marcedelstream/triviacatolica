@@ -206,3 +206,24 @@ export interface CommunityPost {
   reactionCounts: Record<CommunityReactionEmoji, number>;
   myReactions: CommunityReactionEmoji[];
 }
+
+export interface CustomCodeQuiz {
+  id: string;
+  code: string;
+  parishName: string;
+  title: string;
+  description: string;
+  allowMultipleAttempts: boolean;
+  showPodium: boolean;
+  expiresAt?: string | null;
+  questions: Question[];
+}
+
+export interface CustomQuizPodiumEntry {
+  id: string;
+  playerName: string;
+  correctCount: number;
+  totalQuestions: number;
+  durationMs: number;
+  createdAt: string;
+}

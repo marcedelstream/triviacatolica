@@ -1,24 +1,31 @@
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { type Href, useLocalSearchParams, useRouter } from 'expo-router';
 import {
+  ArrowClockwiseIcon,
   ArrowRightIcon,
   ArrowSquareOutIcon,
   CheckCircleIcon,
+  ChurchIcon,
   ClockIcon,
   CrownIcon,
   FlameIcon,
   HeartBreakIcon,
   HeartIcon,
   InfinityIcon,
+  KeyIcon,
+  MedalIcon,
   ShareNetworkIcon,
   ShieldCheckIcon,
   SparkleIcon,
   StarIcon,
+  TrophyIcon,
+  UserIcon,
   XIcon,
 } from 'phosphor-react-native';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Animated,
+  KeyboardAvoidingView,
   Linking,
   Platform,
   Pressable,
@@ -26,6 +33,7 @@ import {
   Share,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 
@@ -43,6 +51,12 @@ import {
 import { LIENZO, getCategoryTheme } from '@/constants/theme';
 import { MAX_HEARTS } from '@/data/localSeed';
 import { playGameCue } from '@/lib/gameFeedback';
+import {
+  fetchCustomQuizByCode,
+  fetchCustomQuizPodium,
+  normalizeQuizCode,
+  submitCustomQuizAttempt,
+} from '@/services/customQuizService';
 import { getDailyWeekLabel, getTodayDateKey } from '@/services/dailyChallengeService';
 import {
   selectQuestionsForDailyChallenge,
@@ -54,7 +68,12 @@ import {
   fetchVersusMatchById,
 } from '@/services/versusService';
 import { sanitizeUsername, useGameStore, type RoundCompletionResult } from '@/store/useGameStore';
-import type { Question, VersusMatch } from '@/types/trivia';
+import type {
+  CustomCodeQuiz,
+  CustomQuizPodiumEntry,
+  Question,
+  VersusMatch,
+} from '@/types/trivia';
 
 const SECONDS_PER_QUESTION = 25;
 
@@ -132,10 +151,32 @@ function createRandomSeed(): number {
   return (Date.now() ^ Math.floor(Math.random() * 0x7fffffff)) >>> 0;
 }
 
+function formatDurationSeconds(durationMs: number): string {
+  const totalSec = Math.max(1, Math.round(durationMs / 1000));
+  if (totalSec < 60) return `${totalSec}s`;
+  const mins = Math.floor(totalSec / 60);
+  const secs = totalSec % 60;
+  return secs > 0 ? `${mins}m ${secs}s` : `${mins}m`;
+}
+
+function computeCustomStars(correct: number, total: number): 0 | 1 | 2 | 3 {
+  if (total <= 0) return 0;
+  const ratio = correct / total;
+  if (ratio >= 0.9) return 3;
+  if (ratio >= 0.7) return 2;
+  if (ratio >= 0.4) return 1;
+  return 0;
+}
+
 export default function PlayScreen() {
-  const { levelId, communityId: communityIdParam } = useLocalSearchParams<{
+  const {
+    levelId,
+    communityId: communityIdParam,
+    playerName: playerNameParam,
+  } = useLocalSearchParams<{
     levelId: string;
     communityId?: string;
+    playerName?: string;
   }>();
   const router = useRouter();
 
@@ -165,7 +206,53 @@ export default function PlayScreen() {
   const [versusLookupKey, setVersusLookupKey] = useState<string | null>(null);
   const [completedVersusMatch, setCompletedVersusMatch] = useState<VersusMatch | null>(null);
 
+  const [loadedCustomQuiz, setLoadedCustomQuiz] = useState<CustomCodeQuiz | null>(null);
+  const [customLookupKey, setCustomLookupKey] = useState<string | null>(null);
+  const [customPlayerName, setCustomPlayerName] = useState<string>(() => {
+    if (typeof playerNameParam === 'string' && playerNameParam.trim().length > 0) {
+      return playerNameParam.trim().slice(0, 40);
+    }
+    return !profile.isAnonymous && profile.displayName && profile.displayName !== 'Peregrino'
+      ? profile.displayName
+      : '';
+  });
+  const [hasConfirmedCustomName, setHasConfirmedCustomName] = useState<boolean>(
+    () => typeof playerNameParam === 'string' && playerNameParam.trim().length >= 2
+  );
+  const [customNameError, setCustomNameError] = useState<string | null>(null);
+  const [customStartedAt, setCustomStartedAt] = useState<number>(() => Date.now());
+  const [customSummary, setCustomSummary] = useState<{
+    attemptId: string;
+    playerName: string;
+    correctCount: number;
+    totalQuestions: number;
+    durationMs: number;
+    stars: 0 | 1 | 2 | 3;
+  } | null>(null);
+  const [customPodium, setCustomPodium] = useState<CustomQuizPodiumEntry[]>([]);
+  const [loadingCustomPodium, setLoadingCustomPodium] = useState(false);
+
   const soundEnabled = profile.soundEnabled ?? true;
+
+  const isCustomCode =
+    typeof levelId === 'string' && levelId.toLowerCase().startsWith('codigo-');
+  const customCode = isCustomCode
+    ? normalizeQuizCode(levelId.replace(/^codigo-/i, ''))
+    : null;
+  const isLoadingCustomQuiz = Boolean(customCode) && customLookupKey !== customCode;
+
+  useEffect(() => {
+    if (!customCode) return;
+    let active = true;
+    void fetchCustomQuizByCode(customCode).then((res) => {
+      if (!active) return;
+      setLoadedCustomQuiz(res);
+      setCustomLookupKey(customCode);
+    });
+    return () => {
+      active = false;
+    };
+  }, [customCode]);
 
   const isDaily = levelId === 'daily' || levelId === 'desafio-del-dia';
   const isErrorReview = levelId === 'repaso-errores';
@@ -257,28 +344,32 @@ export default function PlayScreen() {
 
   const currentLevel = useMemo(
     () =>
-      isDaily || isNewsQuiz || isErrorReview || isFreePlay || isVersus
+      isDaily || isNewsQuiz || isErrorReview || isFreePlay || isVersus || isCustomCode
         ? null
         : levels.find((l) => l.slug === levelId || l.id === levelId) ?? levels[0],
-    [isDaily, isErrorReview, isFreePlay, isNewsQuiz, isVersus, levelId, levels]
+    [isCustomCode, isDaily, isErrorReview, isFreePlay, isNewsQuiz, isVersus, levelId, levels]
   );
 
-  const shareableSlug = isDaily
-    ? 'desafio-del-dia'
-    : isFreePlay
-      ? 'jugar-libre'
-      : completedVersusMatch
-        ? `versus-match-${completedVersusMatch.id}`
-        : isVersus && versusOpponent
-          ? `versus-${versusOpponent}`
-          : currentNewsItem
-            ? `noticia-${currentNewsItem.id}`
-            : (currentLevel?.slug ?? 'desafio-del-dia');
+  const shareableSlug = isCustomCode && customCode
+    ? `codigo-${customCode}`
+    : isDaily
+      ? 'desafio-del-dia'
+      : isFreePlay
+        ? 'jugar-libre'
+        : completedVersusMatch
+          ? `versus-match-${completedVersusMatch.id}`
+          : isVersus && versusOpponent
+            ? `versus-${versusOpponent}`
+            : currentNewsItem
+              ? `noticia-${currentNewsItem.id}`
+              : (currentLevel?.slug ?? 'desafio-del-dia');
   const shareUrl = `https://triviacatolica.com/play/${shareableSlug}`;
 
   const roundQuestions = useMemo(() => {
     let base: Question[];
-    if (isErrorReview) {
+    if (isCustomCode) {
+      base = loadedCustomQuiz ? loadedCustomQuiz.questions : [];
+    } else if (isErrorReview) {
       const wrongSet = new Set(wrongQuestionIds);
       const fromBank = allQuestions.filter((q) => wrongSet.has(q.id));
       base = (fromBank.length > 0 ? fromBank : allQuestions).slice(0, 5);
@@ -312,12 +403,14 @@ export default function PlayScreen() {
     currentLevel,
     currentNewsItem,
     dailyChallenge.questions,
+    isCustomCode,
     isDaily,
     isErrorReview,
     isFreePlay,
     isNewsQuiz,
     isVersus,
     isVersusResponse,
+    loadedCustomQuiz,
     sessionSeed,
     wrongQuestionIds,
   ]);
@@ -358,6 +451,8 @@ export default function PlayScreen() {
     isDaily && dailyCompletedDate === getTodayDateKey() && !summary;
   const showingDailyReadingsIntro =
     isDaily && !alreadyCompletedDailyToday && !hasStartedDailyQuiz && !summary;
+  const showingCustomNamePrompt =
+    isCustomCode && Boolean(loadedCustomQuiz) && !hasConfirmedCustomName && !customSummary;
 
   const activeQuestion = roundQuestions[currentIndex];
   const topicForQuestion = topics.find(
@@ -386,7 +481,7 @@ export default function PlayScreen() {
 
   // Animación de estrellas y contador de XP al terminar la partida
   useEffect(() => {
-    if (!summary) return;
+    if (!summary && !customSummary) return;
 
     playGameCue('celebrate', soundEnabled);
 
@@ -403,6 +498,8 @@ export default function PlayScreen() {
       ]).start();
     });
 
+    if (!summary) return;
+
     let step = 0;
     const steps = 18;
     const target = summary.xpEarned;
@@ -417,7 +514,7 @@ export default function PlayScreen() {
     }, 30);
 
     return () => clearInterval(id);
-  }, [soundEnabled, starScales, summary]);
+  }, [customSummary, soundEnabled, starScales, summary]);
 
   // Temporizador opcional (desactivado por defecto en ajustes pensando en adultos mayores)
   useEffect(() => {
@@ -425,9 +522,12 @@ export default function PlayScreen() {
       !profile.timerEnabled ||
       isRevealed ||
       summary ||
+      customSummary ||
       outOfHearts ||
       alreadyCompletedDailyToday ||
       showingDailyReadingsIntro ||
+      showingCustomNamePrompt ||
+      isLoadingCustomQuiz ||
       !activeQuestion
     ) {
       return;
@@ -444,9 +544,11 @@ export default function PlayScreen() {
           );
           playGameCue('wrong', soundEnabled);
           triggerShake();
-          const remaining = consumeHeart();
-          if (remaining <= 0 && !useGameStore.getState().profile.isPremium) {
-            setOutOfHearts(true);
+          if (!isCustomCode) {
+            const remaining = consumeHeart();
+            if (remaining <= 0 && !useGameStore.getState().profile.isPremium) {
+              setOutOfHearts(true);
+            }
           }
           return 0;
         }
@@ -459,9 +561,13 @@ export default function PlayScreen() {
     alreadyCompletedDailyToday,
     consumeHeart,
     currentIndex,
+    customSummary,
+    isCustomCode,
+    isLoadingCustomQuiz,
     isRevealed,
     outOfHearts,
     profile.timerEnabled,
+    showingCustomNamePrompt,
     showingDailyReadingsIntro,
     soundEnabled,
     summary,
@@ -480,13 +586,17 @@ export default function PlayScreen() {
 
     if (selectedIndex === activeQuestion.correctIndex) {
       const nextCombo = comboCount + 1;
-      const gain = nextCombo >= 3 ? 20 : 15;
+      const gain = isCustomCode ? 0 : nextCombo >= 3 ? 20 : 15;
       setComboCount(nextCombo);
       setLastXpGain(gain);
-      setRoundXpRunning((prev) => prev + gain);
+      if (!isCustomCode) {
+        setRoundXpRunning((prev) => prev + gain);
+      }
       setCorrectIds((prev) => [...prev, activeQuestion.id]);
       playGameCue('correct', soundEnabled);
-      triggerXpPop();
+      if (!isCustomCode) {
+        triggerXpPop();
+      }
     } else {
       setComboCount(0);
       setWrongIds((prev) =>
@@ -494,11 +604,21 @@ export default function PlayScreen() {
       );
       playGameCue('wrong', soundEnabled);
       triggerShake();
-      const remaining = consumeHeart();
-      if (remaining <= 0 && !useGameStore.getState().profile.isPremium) {
-        setOutOfHearts(true);
+      if (!isCustomCode) {
+        const remaining = consumeHeart();
+        if (remaining <= 0 && !useGameStore.getState().profile.isPremium) {
+          setOutOfHearts(true);
+        }
       }
     }
+  };
+
+  const handleRefreshCustomPodium = async () => {
+    if (!loadedCustomQuiz) return;
+    setLoadingCustomPodium(true);
+    const list = await fetchCustomQuizPodium(loadedCustomQuiz.code);
+    setCustomPodium(list);
+    setLoadingCustomPodium(false);
   };
 
   const handleNext = () => {
@@ -509,6 +629,43 @@ export default function PlayScreen() {
       setIsRevealed(false);
       setTimedOut(false);
       setSecondsLeft(SECONDS_PER_QUESTION);
+      return;
+    }
+
+    // Modo Código (Parroquia / Catequesis): NO afecta XP, vidas, límites ni Ranking global
+    if (isCustomCode && loadedCustomQuiz) {
+      const durationMs = Math.max(1000, Date.now() - customStartedAt);
+      const stars = computeCustomStars(correctIds.length, roundQuestions.length);
+      const cleanName = customPlayerName.trim() || profile.displayName || 'Participante';
+
+      setCustomSummary({
+        attemptId: '',
+        playerName: cleanName,
+        correctCount: correctIds.length,
+        totalQuestions: roundQuestions.length,
+        durationMs,
+        stars,
+      });
+
+      setLoadingCustomPodium(true);
+      void submitCustomQuizAttempt({
+        code: loadedCustomQuiz.code,
+        playerName: cleanName,
+        correctCount: correctIds.length,
+        totalQuestions: roundQuestions.length,
+        durationMs,
+      }).then(async (savedAttemptId) => {
+        if (savedAttemptId) {
+          setCustomSummary((prev) =>
+            prev ? { ...prev, attemptId: savedAttemptId } : prev
+          );
+        }
+        if (loadedCustomQuiz.showPodium) {
+          const list = await fetchCustomQuizPodium(loadedCustomQuiz.code);
+          setCustomPodium(list);
+        }
+        setLoadingCustomPodium(false);
+      });
       return;
     }
 
@@ -620,6 +777,348 @@ export default function PlayScreen() {
     setOutOfHearts(false);
     setSummary(null);
   };
+
+  if (isLoadingCustomQuiz) {
+    return (
+      <ScreenFrame edges={['top', 'bottom']}>
+        <View style={styles.outContainer}>
+          <ActivityIndicator color={LIENZO.color.primary} size="large" />
+          <Text style={styles.summarySub}>Cargando cuestionario {customCode}…</Text>
+        </View>
+      </ScreenFrame>
+    );
+  }
+
+  if (isCustomCode && !loadedCustomQuiz) {
+    return (
+      <ScreenFrame edges={['top', 'bottom']}>
+        <View style={styles.outContainer}>
+          <View style={styles.codeEmptyIconBox}>
+            <KeyIcon size={36} color={LIENZO.color.primary} weight="duotone" />
+          </View>
+          <Text style={styles.summaryTitle}>Código no disponible</Text>
+          <Text style={styles.summarySub}>
+            No encontramos un cuestionario activo con el código {customCode || 'ingresado'}.
+            Verificá las letras con tu catequista o ingresá otro código.
+          </Text>
+          <View style={styles.summaryActions}>
+            <Pressable
+              onPress={() => router.replace('/codigo' as Href)}
+              style={({ pressed }) => [styles.primaryBtn, pressed && styles.pressed]}
+              accessibilityRole="button"
+            >
+              <Text style={styles.primaryBtnText}>Ingresar otro código</Text>
+            </Pressable>
+            <Pressable
+              onPress={handleSafeExit}
+              style={({ pressed }) => [styles.secondaryBtn, pressed && styles.pressed]}
+              accessibilityRole="button"
+            >
+              <Text style={styles.secondaryBtnText}>Volver al inicio</Text>
+            </Pressable>
+          </View>
+        </View>
+      </ScreenFrame>
+    );
+  }
+
+  if (showingCustomNamePrompt && loadedCustomQuiz) {
+    const handleConfirmDirectName = () => {
+      const clean = customPlayerName.trim().slice(0, 40);
+      if (clean.length < 2) {
+        setCustomNameError('Escribí tu nombre (al menos 2 letras) para entrar al podio.');
+        return;
+      }
+      setCustomNameError(null);
+      setCustomPlayerName(clean);
+      setCustomStartedAt(Date.now());
+      setHasConfirmedCustomName(true);
+    };
+
+    return (
+      <ScreenFrame edges={['top', 'bottom']}>
+        <KeyboardAvoidingView
+          style={{ flex: 1 }}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
+          <View style={styles.header}>
+            <Pressable
+              onPress={handleSafeExit}
+              style={styles.closeBtn}
+              accessibilityRole="button"
+              accessibilityLabel="Cerrar"
+            >
+              <XIcon size={24} color={LIENZO.color.ink} weight="regular" />
+            </Pressable>
+            <Text style={styles.dailyHeaderTitle}>Código · {loadedCustomQuiz.code}</Text>
+            <View style={styles.dailyHeaderSpacer} />
+          </View>
+
+          <ScrollView
+            contentContainerStyle={styles.dailyIntroContent}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
+            <View style={styles.codePreviewCard}>
+              <View style={styles.codeParishPill}>
+                <ChurchIcon size={16} color={LIENZO.color.goldInk} weight="duotone" />
+                <Text style={styles.codeParishPillText}>{loadedCustomQuiz.parishName}</Text>
+              </View>
+              <Text style={styles.codeQuizTitle}>{loadedCustomQuiz.title}</Text>
+              {loadedCustomQuiz.description ? (
+                <Text style={styles.codeQuizDesc}>{loadedCustomQuiz.description}</Text>
+              ) : null}
+              <Text style={styles.codeMetaLine}>
+                {loadedCustomQuiz.questions.length} preguntas · Sin vidas ni límite · No afecta el
+                Ranking global
+              </Text>
+            </View>
+
+            <View style={styles.codeNameBlock}>
+              <Text style={styles.codeFieldLabel}>Tu nombre para el podio del grupo</Text>
+              <View style={styles.codeNameInputRow}>
+                <UserIcon size={20} color={LIENZO.color.ink2} weight="regular" />
+                <TextInput
+                  value={customPlayerName}
+                  onChangeText={(txt) => {
+                    setCustomPlayerName(txt);
+                    if (customNameError) setCustomNameError(null);
+                  }}
+                  placeholder="Ej: Sofía, Mateo, Grupo 2…"
+                  placeholderTextColor={LIENZO.color.ink2}
+                  maxLength={40}
+                  returnKeyType="go"
+                  onSubmitEditing={handleConfirmDirectName}
+                  style={styles.codeNameInput}
+                />
+              </View>
+              {customNameError ? (
+                <Text style={styles.codeErrorText}>{customNameError}</Text>
+              ) : null}
+            </View>
+          </ScrollView>
+
+          <View style={styles.dailyIntroFooter}>
+            <Pressable
+              onPress={handleConfirmDirectName}
+              style={({ pressed }) => [styles.primaryBtn, pressed && styles.pressed]}
+              accessibilityRole="button"
+            >
+              <Text style={styles.primaryBtnText}>Empezar cuestionario</Text>
+              <ArrowRightIcon size={20} color={LIENZO.color.onPrimary} weight="bold" />
+            </Pressable>
+          </View>
+        </KeyboardAvoidingView>
+      </ScreenFrame>
+    );
+  }
+
+  if (customSummary && loadedCustomQuiz) {
+    const customTitle =
+      customSummary.stars === 3
+        ? '¡Excelente participación!'
+        : customSummary.stars === 2
+          ? '¡Muy buen trabajo!'
+          : customSummary.stars === 1
+            ? '¡Buen recorrido!'
+            : '¡Gracias por participar!';
+
+    return (
+      <ScreenFrame edges={['top', 'bottom']}>
+        <ScrollView
+          contentContainerStyle={styles.summaryContent}
+          showsVerticalScrollIndicator={false}
+        >
+          <View style={styles.codeParishPill}>
+            <ChurchIcon size={16} color={LIENZO.color.goldInk} weight="duotone" />
+            <Text style={styles.codeParishPillText}>{loadedCustomQuiz.parishName}</Text>
+          </View>
+
+          <View style={styles.starsBigRow}>
+            {[1, 2, 3].map((n, idx) => {
+              const earned = customSummary.stars >= n;
+              return (
+                <Animated.View key={n} style={{ transform: [{ scale: starScales[idx] }] }}>
+                  <StarIcon
+                    size={46}
+                    color={earned ? LIENZO.color.gold : LIENZO.color.line}
+                    weight={earned ? 'duotone' : 'regular'}
+                  />
+                </Animated.View>
+              );
+            })}
+          </View>
+
+          <Text style={styles.summaryTitle}>{customTitle}</Text>
+          <Text style={styles.summarySub}>
+            {customSummary.playerName}, respondiste bien {customSummary.correctCount} de{' '}
+            {customSummary.totalQuestions} en «{loadedCustomQuiz.title}».
+          </Text>
+
+          <View style={styles.summaryStats}>
+            <View style={styles.summaryStatCard}>
+              <CheckCircleIcon size={24} color={LIENZO.color.success} weight="duotone" />
+              <Text style={styles.summaryStatValue}>
+                {customSummary.correctCount}/{customSummary.totalQuestions}
+              </Text>
+              <Text style={styles.summaryStatLabel}>Aciertos</Text>
+            </View>
+            <View style={styles.summaryStatCard}>
+              <ClockIcon size={24} color={LIENZO.color.primary} weight="duotone" />
+              <Text style={styles.summaryStatValue}>
+                {formatDurationSeconds(customSummary.durationMs)}
+              </Text>
+              <Text style={styles.summaryStatLabel}>Tiempo</Text>
+            </View>
+          </View>
+
+          <View style={styles.codeNoticeBox}>
+            <Text style={styles.codeNoticeText}>
+              Cuestionario especial de parroquia · No suma al Ranking global ni consume tus quizzes
+              diarios.
+            </Text>
+          </View>
+
+          {loadedCustomQuiz.showPodium ? (
+            <View style={styles.podiumCard}>
+              <View style={styles.podiumHeader}>
+                <View style={styles.podiumTitleRow}>
+                  <TrophyIcon size={20} color={LIENZO.color.goldInk} weight="duotone" />
+                  <Text style={styles.podiumTitle}>Podio · {loadedCustomQuiz.code}</Text>
+                </View>
+                <Pressable
+                  onPress={() => void handleRefreshCustomPodium()}
+                  disabled={loadingCustomPodium}
+                  style={({ pressed }) => [styles.podiumRefreshBtn, pressed && styles.pressed]}
+                  accessibilityRole="button"
+                >
+                  <ArrowClockwiseIcon size={16} color={LIENZO.color.primaryInk} weight="bold" />
+                  <Text style={styles.podiumRefreshText}>
+                    {loadingCustomPodium ? 'Actualizando…' : 'Actualizar'}
+                  </Text>
+                </Pressable>
+              </View>
+
+              {loadingCustomPodium && customPodium.length === 0 ? (
+                <View style={styles.podiumEmpty}>
+                  <ActivityIndicator color={LIENZO.color.primary} />
+                  <Text style={styles.podiumEmptyText}>Cargando podio del grupo…</Text>
+                </View>
+              ) : customPodium.length === 0 ? (
+                <View style={styles.podiumEmpty}>
+                  <Text style={styles.podiumEmptyText}>
+                    Sos la primera persona en completar este código.
+                  </Text>
+                </View>
+              ) : (
+                <View style={styles.podiumList}>
+                  {customPodium.slice(0, 15).map((entry, idx) => {
+                    const isSelf =
+                      (customSummary.attemptId && entry.id === customSummary.attemptId) ||
+                      (!customSummary.attemptId &&
+                        entry.playerName === customSummary.playerName &&
+                        entry.correctCount === customSummary.correctCount);
+                    const medalColor =
+                      idx === 0
+                        ? LIENZO.color.gold
+                        : idx === 1
+                          ? LIENZO.color.ink2
+                          : idx === 2
+                            ? LIENZO.color.goldInk
+                            : LIENZO.color.ink2;
+                    return (
+                      <View
+                        key={entry.id}
+                        style={[styles.podiumRow, isSelf && styles.podiumRowSelf]}
+                      >
+                        <View style={styles.podiumRankWrap}>
+                          {idx < 3 ? (
+                            <MedalIcon size={20} color={medalColor} weight="duotone" />
+                          ) : (
+                            <Text style={styles.podiumRankNum}>#{idx + 1}</Text>
+                          )}
+                        </View>
+                        <View style={styles.podiumNameWrap}>
+                          <Text style={styles.podiumName} numberOfLines={1}>
+                            {entry.playerName}
+                          </Text>
+                          {isSelf ? (
+                            <View style={styles.podiumSelfBadge}>
+                              <Text style={styles.podiumSelfBadgeText}>Vos</Text>
+                            </View>
+                          ) : null}
+                        </View>
+                        <Text style={styles.podiumScore}>
+                          {entry.correctCount}/{entry.totalQuestions}
+                        </Text>
+                        <Text style={styles.podiumTime}>
+                          {formatDurationSeconds(entry.durationMs)}
+                        </Text>
+                      </View>
+                    );
+                  })}
+                </View>
+              )}
+            </View>
+          ) : null}
+
+          <View style={styles.summaryActions}>
+            <Pressable
+              onPress={async () => {
+                const shareTextOnly = `Respondí ${customSummary.correctCount}/${customSummary.totalQuestions} en «${loadedCustomQuiz.title}» (${loadedCustomQuiz.parishName}) con el código ${loadedCustomQuiz.code}. ¡Entrá a jugar acá!`;
+                const shareMessage = `${shareTextOnly} ${shareUrl}`;
+
+                if (Platform.OS === 'web') {
+                  try {
+                    if (typeof navigator !== 'undefined' && navigator.share) {
+                      await navigator.share({
+                        title: loadedCustomQuiz.title,
+                        text: shareTextOnly,
+                        url: shareUrl,
+                      });
+                      return;
+                    }
+                    if (typeof navigator !== 'undefined' && navigator.clipboard) {
+                      await navigator.clipboard.writeText(shareMessage);
+                      setCopiedLink(true);
+                      setTimeout(() => setCopiedLink(false), 2600);
+                      return;
+                    }
+                  } catch {
+                    // fallback below
+                  }
+                }
+                await Share.share({ message: shareMessage });
+              }}
+              style={({ pressed }) => [styles.primaryBtn, pressed && styles.pressed]}
+              accessibilityRole="button"
+            >
+              <ShareNetworkIcon size={20} color={LIENZO.color.onPrimary} weight="duotone" />
+              <Text style={styles.primaryBtnText}>
+                {copiedLink ? '¡Enlace copiado!' : 'Compartir código'}
+              </Text>
+            </Pressable>
+
+            <Pressable
+              onPress={() => router.replace('/codigo' as Href)}
+              style={({ pressed }) => [styles.secondaryBtn, pressed && styles.pressed]}
+              accessibilityRole="button"
+            >
+              <Text style={styles.secondaryBtnText}>Ingresar otro código</Text>
+            </Pressable>
+
+            <Pressable
+              onPress={() => router.replace('/(tabs)')}
+              style={({ pressed }) => [styles.secondaryBtn, pressed && styles.pressed]}
+              accessibilityRole="button"
+            >
+              <Text style={styles.secondaryBtnText}>Volver al inicio</Text>
+            </Pressable>
+          </View>
+        </ScrollView>
+      </ScreenFrame>
+    );
+  }
 
   if (isLoadingVersusMatch) {
     return (
@@ -1240,7 +1739,7 @@ export default function PlayScreen() {
             <Text style={styles.progressText}>
               Pregunta {currentIndex + 1} de {roundQuestions.length}
             </Text>
-            {roundXpRunning > 0 ? (
+            {!isCustomCode && roundXpRunning > 0 ? (
               <Text style={styles.runningXpText}>+{roundXpRunning} XP</Text>
             ) : null}
           </View>
@@ -1277,16 +1776,25 @@ export default function PlayScreen() {
             </View>
           ) : null}
 
-          <View style={styles.heartsChip}>
-            <HeartIcon size={18} color={LIENZO.color.danger} weight="duotone" />
-            {profile.isPremium ? (
-              <InfinityIcon size={16} color={LIENZO.color.danger} weight="regular" />
-            ) : (
-              <Text style={styles.heartsText}>
-                {profile.hearts}/{MAX_HEARTS}
+          {isCustomCode ? (
+            <View style={styles.codeChip}>
+              <KeyIcon size={16} color={LIENZO.color.goldInk} weight="duotone" />
+              <Text style={styles.codeChipText}>
+                {loadedCustomQuiz?.code ?? customCode ?? 'CÓDIGO'}
               </Text>
-            )}
-          </View>
+            </View>
+          ) : (
+            <View style={styles.heartsChip}>
+              <HeartIcon size={18} color={LIENZO.color.danger} weight="duotone" />
+              {profile.isPremium ? (
+                <InfinityIcon size={16} color={LIENZO.color.danger} weight="regular" />
+              ) : (
+                <Text style={styles.heartsText}>
+                  {profile.hearts}/{MAX_HEARTS}
+                </Text>
+              )}
+            </View>
+          )}
         </View>
       </View>
 
@@ -1321,17 +1829,19 @@ export default function PlayScreen() {
           <QuestionCard
             question={activeQuestion}
             categoryTitle={
-              isErrorReview
-                ? 'Repaso de errores'
-                : isFreePlay
-                  ? `Juego libre · ${topicForQuestion?.title ?? 'Mixto'}`
-                  : isVersus && versusOpponent
-                    ? `Versus vs @${versusOpponent} · ${topicForQuestion?.title ?? 'Mixto'}`
-                    : currentNewsItem
-                      ? `${currentNewsItem.sourceName} · ${currentNewsItem.sectionLabel}`
-                      : isDaily
-                        ? `Desafío del día · ${getDailyWeekLabel(dailyChallenge)}`
-                        : (topicForQuestion?.title ?? 'Trivia')
+              isCustomCode && loadedCustomQuiz
+                ? `${loadedCustomQuiz.parishName} · ${loadedCustomQuiz.title}`
+                : isErrorReview
+                  ? 'Repaso de errores'
+                  : isFreePlay
+                    ? `Juego libre · ${topicForQuestion?.title ?? 'Mixto'}`
+                    : isVersus && versusOpponent
+                      ? `Versus vs @${versusOpponent} · ${topicForQuestion?.title ?? 'Mixto'}`
+                      : currentNewsItem
+                        ? `${currentNewsItem.sourceName} · ${currentNewsItem.sectionLabel}`
+                        : isDaily
+                          ? `Desafío del día · ${getDailyWeekLabel(dailyChallenge)}`
+                          : (topicForQuestion?.title ?? 'Trivia')
             }
             selectedIndex={selectedIndex}
             isRevealed={isRevealed}
@@ -1366,7 +1876,7 @@ export default function PlayScreen() {
             isCorrect={isCorrect}
             timedOut={timedOut}
             praiseLabel={praiseLabel}
-            xpGain={lastXpGain}
+            xpGain={isCustomCode ? 0 : lastXpGain}
             isLastQuestion={currentIndex + 1 >= roundQuestions.length}
             onNext={handleNext}
             onReport={(reason) => submitQuestionReport(activeQuestion.id, reason)}
@@ -1761,5 +2271,215 @@ const styles = StyleSheet.create({
   dailyDoneText: {
     ...LIENZO.type.small,
     color: LIENZO.color.ink2,
+  },
+  codeChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: LIENZO.radius.chip,
+    backgroundColor: LIENZO.color.goldSoft,
+    borderWidth: LIENZO.borderWidth.hairline,
+    borderColor: LIENZO.color.gold,
+  },
+  codeChipText: {
+    ...LIENZO.type.smallBold,
+    color: LIENZO.color.goldInk,
+    letterSpacing: 0.4,
+  },
+  codeEmptyIconBox: {
+    width: 76,
+    height: 76,
+    borderRadius: LIENZO.radius.block,
+    backgroundColor: LIENZO.color.primarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  codePreviewCard: {
+    backgroundColor: LIENZO.color.bg,
+    borderWidth: LIENZO.borderWidth.card,
+    borderColor: LIENZO.color.line,
+    borderRadius: LIENZO.radius.card,
+    padding: LIENZO.space.lg,
+    gap: 8,
+  },
+  codeParishPill: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: LIENZO.radius.chip,
+    backgroundColor: LIENZO.color.goldSoft,
+    borderWidth: LIENZO.borderWidth.hairline,
+    borderColor: LIENZO.color.gold,
+  },
+  codeParishPillText: {
+    ...LIENZO.type.smallBold,
+    color: LIENZO.color.goldInk,
+  },
+  codeQuizTitle: {
+    ...LIENZO.type.section,
+    color: LIENZO.color.ink,
+  },
+  codeQuizDesc: {
+    ...LIENZO.type.body,
+    color: LIENZO.color.ink2,
+  },
+  codeMetaLine: {
+    ...LIENZO.type.small,
+    color: LIENZO.color.ink2,
+    marginTop: 2,
+  },
+  codeNameBlock: {
+    gap: 8,
+  },
+  codeFieldLabel: {
+    ...LIENZO.type.smallBold,
+    color: LIENZO.color.ink,
+  },
+  codeNameInputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    minHeight: 52,
+    paddingHorizontal: LIENZO.space.md,
+    borderRadius: LIENZO.radius.card,
+    borderWidth: LIENZO.borderWidth.card,
+    borderColor: LIENZO.color.line,
+    backgroundColor: LIENZO.color.bg,
+  },
+  codeNameInput: {
+    flex: 1,
+    ...LIENZO.type.body,
+    color: LIENZO.color.ink,
+    paddingVertical: 10,
+  },
+  codeErrorText: {
+    ...LIENZO.type.small,
+    color: LIENZO.color.danger,
+  },
+  codeNoticeBox: {
+    width: '100%',
+    backgroundColor: LIENZO.color.track,
+    borderWidth: LIENZO.borderWidth.hairline,
+    borderColor: LIENZO.color.line,
+    borderRadius: LIENZO.radius.card,
+    paddingHorizontal: LIENZO.space.md,
+    paddingVertical: 10,
+  },
+  codeNoticeText: {
+    ...LIENZO.type.small,
+    color: LIENZO.color.ink2,
+    textAlign: 'center',
+  },
+  podiumCard: {
+    width: '100%',
+    backgroundColor: LIENZO.color.bg,
+    borderWidth: LIENZO.borderWidth.card,
+    borderColor: LIENZO.color.line,
+    borderRadius: LIENZO.radius.card,
+    padding: LIENZO.space.md,
+    gap: 10,
+    marginTop: 4,
+  },
+  podiumHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  podiumTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  podiumTitle: {
+    ...LIENZO.type.item,
+    color: LIENZO.color.ink,
+  },
+  podiumRefreshBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    minHeight: 36,
+    paddingHorizontal: 10,
+    borderRadius: LIENZO.radius.chip,
+    backgroundColor: LIENZO.color.primarySoft,
+  },
+  podiumRefreshText: {
+    ...LIENZO.type.smallBold,
+    color: LIENZO.color.primaryInk,
+  },
+  podiumEmpty: {
+    alignItems: 'center',
+    paddingVertical: LIENZO.space.md,
+    gap: 8,
+  },
+  podiumEmptyText: {
+    ...LIENZO.type.small,
+    color: LIENZO.color.ink2,
+    textAlign: 'center',
+  },
+  podiumList: {
+    gap: 6,
+  },
+  podiumRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 9,
+    borderRadius: LIENZO.radius.icon,
+    borderWidth: LIENZO.borderWidth.hairline,
+    borderColor: LIENZO.color.line,
+    backgroundColor: LIENZO.color.bg,
+  },
+  podiumRowSelf: {
+    borderColor: LIENZO.color.primary,
+    backgroundColor: LIENZO.color.primarySoft,
+  },
+  podiumRankWrap: {
+    width: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  podiumRankNum: {
+    ...LIENZO.type.smallBold,
+    color: LIENZO.color.ink2,
+  },
+  podiumNameWrap: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  podiumName: {
+    ...LIENZO.type.smallBold,
+    color: LIENZO.color.ink,
+    flexShrink: 1,
+  },
+  podiumSelfBadge: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: LIENZO.radius.chip,
+    backgroundColor: LIENZO.color.primary,
+  },
+  podiumSelfBadgeText: {
+    fontSize: 13,
+    fontFamily: LIENZO.font.semiBold,
+    color: LIENZO.color.onPrimary,
+  },
+  podiumScore: {
+    ...LIENZO.type.smallBold,
+    color: LIENZO.color.ink,
+  },
+  podiumTime: {
+    ...LIENZO.type.small,
+    color: LIENZO.color.ink2,
+    minWidth: 38,
+    textAlign: 'right',
   },
 });

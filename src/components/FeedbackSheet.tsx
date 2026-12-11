@@ -204,7 +204,7 @@ export function FeedbackSheet({
                 : `La respuesta era: ${correctAnswer}`}
           </Text>
 
-          {isCorrect ? (
+          {isCorrect && xpGain > 0 ? (
             <View style={styles.xpPill}>
               <SparkleIcon size={14} color={LIENZO.color.successInk} weight="duotone" />
               <Text style={styles.xpPillText}>+{xpGain} XP</Text>

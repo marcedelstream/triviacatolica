@@ -62,6 +62,7 @@ export default function RootLayout() {
         <Stack.Screen name="saint/[slug]" />
         <Stack.Screen name="play/[levelId]" />
         <Stack.Screen name="versus" />
+        <Stack.Screen name="codigo" />
         <Stack.Screen name="community/[id]" />
         <Stack.Screen name="u/[username]" />
         <Stack.Screen name="auth-modal" options={{ presentation: 'modal' }} />

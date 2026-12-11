@@ -23,6 +23,6 @@ fs.copyFileSync(path.join(here, 'vercel.json'), path.join(out, 'vercel.json'));
 
 if (!fs.existsSync(path.join(out, '.vercel'))) {
   // Mismo equipo de Vercel que la landing (triviacatolica.com).
-  run('vercel link --yes --project triviacatolica-admin --scope mesolucioness-9077s-projects', out);
+  run('npx --yes vercel link --yes --project triviacatolica-admin --scope mesolucioness-9077s-projects', out);
 }
-run('vercel deploy --prod --yes', out);
+run('npx --yes vercel deploy --prod --yes', out);

@@ -2,7 +2,6 @@ import { type Href, useRouter } from 'expo-router';
 import {
   ArrowCounterClockwiseIcon,
   CaretRightIcon,
-  ChurchIcon,
   CrownIcon,
   FlameIcon,
   HeartIcon,
@@ -14,7 +13,7 @@ import {
   XIcon,
 } from 'phosphor-react-native';
 import { useEffect, useMemo, useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AvatarBadge } from '@/components/AvatarBadge';
@@ -52,7 +51,6 @@ function getTodayKey(): string {
 export default function HomeScreen() {
   const router = useRouter();
   const [showReadingsModal, setShowReadingsModal] = useState(false);
-  const [showCodeModal, setShowCodeModal] = useState(false);
   const isHydrated = useGameStore((s) => s.isHydrated);
   const isBootstrapping = useGameStore((s) => s.isBootstrapping);
   const topics = useGameStore((s) => s.topics);
@@ -339,9 +337,9 @@ export default function HomeScreen() {
           </Pressable>
 
           <Pressable
-            onPress={() => setShowCodeModal(true)}
+            onPress={() => router.push('/codigo' as Href)}
             accessibilityRole="button"
-            accessibilityLabel="Ingresar código de cuestionario de parroquia, próximamente"
+            accessibilityLabel="Ingresar código de cuestionario de parroquia o catequesis"
             style={({ pressed }) => [styles.quickTile, pressed && styles.pressed]}
           >
             <View
@@ -356,7 +354,7 @@ export default function HomeScreen() {
               Código
             </Text>
             <Text style={styles.quickSub} numberOfLines={1}>
-              Pronto
+              Parroquia
             </Text>
           </Pressable>
         </View>
@@ -561,65 +559,6 @@ export default function HomeScreen() {
                 <Text style={styles.readingsDoneBtnText}>Cerrar</Text>
               </Pressable>
             </View>
-          </View>
-        </View>
-      </Modal>
-      {/* Modal de Ingresar Código para Parroquias y Catequesis (Próximamente) */}
-      <Modal
-        visible={showCodeModal}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setShowCodeModal(false)}
-      >
-        <View style={styles.codeBackdrop}>
-          <Pressable
-            style={StyleSheet.absoluteFill}
-            onPress={() => setShowCodeModal(false)}
-            accessibilityLabel="Cerrar aviso de código"
-          />
-          <View style={styles.codeCard}>
-            <View style={styles.codeTopRow}>
-              <View style={styles.codeBadge}>
-                <ChurchIcon size={16} color={LIENZO.category.liturgia.color} weight="duotone" />
-                <Text style={styles.codeBadgeText}>Próximamente · Parroquias</Text>
-              </View>
-              <Pressable
-                onPress={() => setShowCodeModal(false)}
-                style={styles.readingsCloseBtn}
-                accessibilityRole="button"
-                accessibilityLabel="Cerrar"
-              >
-                <XIcon size={20} color={LIENZO.color.ink} weight="regular" />
-              </Pressable>
-            </View>
-
-            <Text style={styles.codeTitle}>Ingresar código de cuestionario</Text>
-            <Text style={styles.codeDesc}>
-              Muy pronto vas a poder cargar cuestionarios personalizados creados por parroquias,
-              catequistas y grupos juveniles con un código único.
-            </Text>
-
-            <View style={styles.codeBullets}>
-              <Text style={styles.codeBullet}>• No afecta tu puesto en el Ranking.</Text>
-              <Text style={styles.codeBullet}>• No consume tu límite diario de quizzes.</Text>
-              <Text style={styles.codeBullet}>• Ideal para encuentros de catequesis y retiros.</Text>
-            </View>
-
-            <TextInput
-              editable={false}
-              value=""
-              placeholder="Ej. CATEQ-2026 (disponible muy pronto)"
-              placeholderTextColor={LIENZO.color.ink2}
-              style={styles.codeInputPreview}
-            />
-
-            <Pressable
-              onPress={() => setShowCodeModal(false)}
-              style={({ pressed }) => [styles.readingsDoneBtn, pressed && styles.pressed]}
-              accessibilityRole="button"
-            >
-              <Text style={styles.readingsDoneBtnText}>Entendido</Text>
-            </Pressable>
           </View>
         </View>
       </Modal>
@@ -874,71 +813,6 @@ const styles = StyleSheet.create({
     fontFamily: LIENZO.font.regular,
     color: LIENZO.color.ink2,
     textAlign: 'center',
-  },
-  codeBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(20, 22, 28, 0.45)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: LIENZO.space.xl,
-  },
-  codeCard: {
-    width: '100%',
-    maxWidth: 400,
-    backgroundColor: LIENZO.color.bg,
-    borderRadius: LIENZO.radius.block,
-    borderWidth: LIENZO.borderWidth.card,
-    borderColor: LIENZO.color.line,
-    padding: LIENZO.space.xl,
-    gap: LIENZO.space.md,
-  },
-  codeTopRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  codeBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: LIENZO.category.liturgia.soft,
-    borderRadius: LIENZO.radius.chip,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-  },
-  codeBadgeText: {
-    ...LIENZO.type.captionBold,
-    color: LIENZO.category.liturgia.color,
-  },
-  codeTitle: {
-    ...LIENZO.type.title,
-    color: LIENZO.color.ink,
-  },
-  codeDesc: {
-    ...LIENZO.type.small,
-    color: LIENZO.color.ink2,
-  },
-  codeBullets: {
-    backgroundColor: LIENZO.color.track,
-    borderRadius: LIENZO.radius.icon,
-    padding: 12,
-    gap: 5,
-  },
-  codeBullet: {
-    ...LIENZO.type.caption,
-    color: LIENZO.color.ink,
-  },
-  codeInputPreview: {
-    minHeight: 46,
-    borderWidth: LIENZO.borderWidth.card,
-    borderColor: LIENZO.color.line,
-    borderRadius: LIENZO.radius.icon,
-    backgroundColor: LIENZO.color.track,
-    paddingHorizontal: 12,
-    fontSize: 14,
-    fontFamily: LIENZO.font.regular,
-    color: LIENZO.color.ink2,
   },
   caacupeCard: {
     marginTop: 14,
